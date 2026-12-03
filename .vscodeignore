@@ -6,3 +6,4 @@
 *.vsix
 .github/**
 agy-app-Plugins/**
+agy-cli-Plugins/**
