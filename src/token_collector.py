@@ -106,10 +106,149 @@ def open_readonly_db(db_path):
         imm_uri = f"{db_uri}?mode=ro&immutable=1"
         return sqlite3.connect(imm_uri, uri=True, timeout=2.0)
 
-def extract_session_title(cur):
-    """Extracts official session title or user intent from steps table"""
+def _unescape_pbtxt_string(raw_inner):
+    """Decodes protobuf text-format string escapes (including UTF-8 octal bytes)."""
+    if not raw_inner:
+        return ''
+    out = bytearray()
+    i = 0
+    n = len(raw_inner)
+    while i < n:
+        ch = raw_inner[i]
+        if ch != '\\' or i + 1 >= n:
+            out.extend(ch.encode('utf-8'))
+            i += 1
+            continue
+        nxt = raw_inner[i + 1]
+        if '0' <= nxt <= '7':
+            oct_digits = nxt
+            j = i + 2
+            while j < n and len(oct_digits) < 3 and '0' <= raw_inner[j] <= '7':
+                oct_digits += raw_inner[j]
+                j += 1
+            out.append(int(oct_digits, 8))
+            i = j
+        elif nxt == 'x' and i + 3 < n:
+            hex_pair = raw_inner[i + 2:i + 4]
+            try:
+                out.append(int(hex_pair, 16))
+                i += 4
+            except ValueError:
+                out.extend(nxt.encode('utf-8'))
+                i += 2
+        elif nxt == 'n':
+            out.extend(b' ')
+            i += 2
+        elif nxt == 'r':
+            i += 2
+        elif nxt == 't':
+            out.extend(b' ')
+            i += 2
+        elif nxt in ('"', "'", '\\'):
+            out.extend(nxt.encode('utf-8'))
+            i += 2
+        else:
+            out.extend(nxt.encode('utf-8'))
+            i += 2
+    return out.decode('utf-8', errors='ignore').strip()
+
+
+def load_summaries_index(root_dirs):
+    """Loads {convo_id: (title, preview)} from each root's conversation_summaries.db safely in read-only mode."""
+    by_root = {}
+    global_map = {}
+    for root_dir in root_dirs:
+        root_map = {}
+        cdb = os.path.join(root_dir, 'conversation_summaries.db')
+        if os.path.isfile(cdb):
+            try:
+                with closing(open_readonly_db(cdb)) as con:
+                    rows = con.execute(
+                        'SELECT conversation_id, title, preview FROM conversation_summaries'
+                    ).fetchall()
+                    for cid, title, preview in rows:
+                        if not cid:
+                            continue
+                        t = (title or '').strip()
+                        p = (preview or '').strip()
+                        root_map[cid] = (t, p)
+                        prev_t, prev_p = global_map.get(cid, ('', ''))
+                        if (t and not prev_t) or (p and not prev_p):
+                            global_map[cid] = (t or prev_t, p or prev_p)
+            except Exception:
+                pass
+        by_root[root_dir] = root_map
+    return by_root, global_map
+
+
+def read_annotation_meta(convo_id, primary_root, all_roots):
+    """Reads (title, is_archived) from sibling annotations/<convo_id>.pbtxt."""
+    roots_ordered = [primary_root] + [r for r in all_roots if r != primary_root]
+    found_title = ''
+    is_archived = False
+    for r_dir in roots_ordered:
+        ann_path = os.path.join(r_dir, 'annotations', f'{convo_id}.pbtxt')
+        if not os.path.isfile(ann_path):
+            continue
+        try:
+            with open(ann_path, 'r', encoding='utf-8', errors='ignore') as f:
+                raw = f.read()
+            if not found_title:
+                m = re.search(r'title\s*:\s*"((?:\\.|[^"\\])*)"', raw)
+                if m:
+                    found_title = _unescape_pbtxt_string(m.group(1))
+            unquoted = re.sub(r'"(?:\\.|[^"\\])*"', '""', raw)
+            if re.search(r'\barchived\s*:\s*true\b', unquoted):
+                is_archived = True
+            return found_title, is_archived
+        except Exception:
+            pass
+    return found_title, is_archived
+
+
+def read_annotation_title(convo_id, primary_root, all_roots):
+    """Reads official live title from sibling annotations/<convo_id>.pbtxt (also reflects Desktop renames)."""
+    title, _ = read_annotation_meta(convo_id, primary_root, all_roots)
+    return title
+
+
+def _clean_preview_title(text):
+    if not text:
+        return ''
+    line = ' '.join(text.strip().splitlines()[:1]).strip()
+    if len(line) > 36:
+        return line[:36].rstrip() + '…'
+    return line
+
+
+def extract_session_title(cur, convo_id='', primary_root='', all_roots=(), summaries_by_root=None, summaries_global=None, ann_title=None):
+    """Extracts session title aligned with Antigravity Desktop:
+    1. annotations/<id>.pbtxt (authoritative & live-updated on Desktop rename)
+    2. conversation_summaries.db title
+    3. Legacy in-DB step_type=23 (preserves older IDE sessions without annotations)
+    4. Summary preview or in-DB step_type=14 <USER_REQUEST>
+    """
+    if ann_title:
+        return ann_title
+    if ann_title is None and convo_id and all_roots:
+        ann_title = read_annotation_title(convo_id, primary_root, all_roots)
+        if ann_title:
+            return ann_title
+
+    summary_title = ''
+    summary_preview = ''
+    if convo_id:
+        if summaries_by_root and primary_root in summaries_by_root:
+            summary_title, summary_preview = summaries_by_root[primary_root].get(convo_id, ('', ''))
+        if not summary_title and summaries_global and convo_id in summaries_global:
+            gt, gp = summaries_global[convo_id]
+            summary_title = gt or summary_title
+            summary_preview = summary_preview or gp
+        if summary_title:
+            return summary_title
+
     try:
-        # 1. Step type 23 (Trajectory Description / Title generated by Antigravity)
+        # 3. Legacy Step type 23 (Trajectory Description / Title inside SQLite)
         for r in cur.execute('SELECT step_payload FROM steps WHERE step_type = 23 ORDER BY idx DESC').fetchall():
             if r[0]:
                 b = r[0]
@@ -124,10 +263,14 @@ def extract_session_title(cur):
                         title = b[pos+2:pos+2+length].decode('utf-8', errors='ignore')
                         if title and len(title.strip()) >= 2:
                             return title.strip()
-        # 2. Fallback: check first user request in step_type 14
+        # 4a. Fallback to summary preview text before raw protobuf scanning
+        if summary_preview:
+            cleaned = _clean_preview_title(summary_preview)
+            if len(cleaned) >= 2:
+                return cleaned
+        # 4b. Legacy fallback: check first user request in step_type 14
         for r in cur.execute('SELECT step_payload FROM steps WHERE step_type = 14 ORDER BY idx ASC LIMIT 2').fetchall():
             if r[0]:
-                import re
                 txt = r[0].decode('utf-8', errors='ignore')
                 m = re.search(r'<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>', txt)
                 if m:
@@ -430,9 +573,15 @@ def collect_tokens(target_date=None, target_workspace=""):
     }
 
     db_paths = []
+    all_roots = []
     for s_dir in DATA_SOURCES:
+        root_dir = os.path.dirname(s_dir)
+        if os.path.isdir(root_dir):
+            all_roots.append(root_dir)
         if os.path.isdir(s_dir):
             db_paths.extend(glob.glob(os.path.join(s_dir, "*.db")))
+
+    summaries_by_root, summaries_global = load_summaries_index(all_roots)
 
     active_session = None
     for db_path in db_paths:
@@ -440,6 +589,7 @@ def collect_tokens(target_date=None, target_workspace=""):
             continue
         try:
             convo_id = os.path.splitext(os.path.basename(db_path))[0]
+            primary_root = os.path.dirname(os.path.dirname(db_path))
             with closing(open_readonly_db(db_path)) as con:
                 cur = con.cursor()
 
@@ -617,7 +767,16 @@ def collect_tokens(target_date=None, target_workspace=""):
 
                     db_mtime = int(os.path.getmtime(db_path))
                     s_date = session_dates[-1] if session_dates else datetime.fromtimestamp(db_mtime).strftime('%Y-%m-%d')
-                    sess_title = extract_session_title(cur)
+                    ann_title, is_archived = read_annotation_meta(convo_id, primary_root, all_roots)
+                    sess_title = extract_session_title(
+                        cur,
+                        convo_id=convo_id,
+                        primary_root=primary_root,
+                        all_roots=all_roots,
+                        summaries_by_root=summaries_by_root,
+                        summaries_global=summaries_global,
+                        ann_title=ann_title,
+                    )
                     sess_model = extract_session_model(cur)
                     ctx_pct = round((last_turn_context / sess_model["context_window"]) * 100, 1) if sess_model["context_window"] > 0 else 0.0
 
@@ -655,7 +814,8 @@ def collect_tokens(target_date=None, target_workspace=""):
                         "turns": session_turns,
                         "daily": dict(session_daily),
                         "recent_model_usage": sess_recent_usage,
-                        "mtime": db_mtime
+                        "mtime": db_mtime,
+                        "is_archived": is_archived
                     }
                     summary["project_sessions"][project_name].append(sess_item)
                     if is_current_workspace:
@@ -665,7 +825,9 @@ def collect_tokens(target_date=None, target_workspace=""):
                             if k not in ("recent_model_usage", "daily")
                         }
                         summary["current_project"]["session_list"].append(slim_sess_item)
-                        if active_session is None or db_mtime > active_session["mtime"]:
+                        if not is_archived and (active_session is None or active_session.get("is_archived") or db_mtime > active_session["mtime"]):
+                            active_session = slim_sess_item
+                        elif active_session is None:
                             active_session = slim_sess_item
 
                 if session_has_today:

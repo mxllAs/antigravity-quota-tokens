@@ -3,6 +3,24 @@
 本文档记录 **Antigravity Quota & Token Monitor** 扩展的所有重要版本更新。  
 本格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，并遵循 [语义化版本规范 (SemVer)](https://semver.org/lang/zh-CN/)。
 
+## [1.5.3] - 2026-12-03
+
+### ✨ 功能优化：默认隐藏桌面端已归档会话（完整保留统计数据）
+* **默认隐藏桌面端已归档会话（数量与桌面端对齐，零数据丢失）**（[token_collector.py](src/token_collector.py) / [token_archive.js](src/token_archive.js)）：
+  * 从 `annotations/<uuid>.pbtxt` 解析 `archived:true` 状态（精准剔除标题字符串字面量），在活跃项目列表中自动隐藏桌面端已归档会话；若后续在桌面端取消归档，插件下次刷新自动恢复显示。
+  * 已归档会话的 Token 仍全量计入项目总消耗、今日大盘、24 周热力图及线上同步汇总数据；选举当前活动会话时亦优先避开已归档项。
+
+---
+
+## [1.5.2] - 2026-12-03
+
+### ✨ 功能优化：同步 Antigravity 桌面端 / CLI 真实会话名称
+* **重构会话标题采集优先级以完全对齐桌面端**（[token_collector.py](src/token_collector.py)）：
+  * 按 `annotations/<uuid>.pbtxt`（含八进制 UTF-8 Prototext 解码）> 同源 `conversation_summaries.db` `title` > `.db` 内历史 `step_type=23` > `preview` / `<USER_REQUEST>` 顺序提取标题。
+  * 在桌面端通过 **Rename Conversation** 修改会话名称后，插件会在下次刷新自动覆盖存档并同步显示最新名称；同时修复 `agy-cli` 会话与新版桌面端会话大量显示为默认 `会话 #xxxxxx` 的问题（保留早期 `antigravity-ide` 的 `step_type=23` 兜底兼容）。
+
+---
+
 ## [1.5.1] - 2026-11-25
 
 ### 🐛 问题修复：适配 Antigravity `2.35.x+` 语言服务发现机制

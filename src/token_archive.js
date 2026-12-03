@@ -167,6 +167,7 @@ function mergeScanWithArchive(scanResult, archivePath, targetDate) {
           existing.context_tokens = sess.context_tokens != null ? sess.context_tokens : existing.context_tokens;
           existing.mtime = sess.mtime || existing.mtime;
           existing.is_deleted_locally = false;
+          existing.is_archived_in_desktop = !!sess.is_archived;
 
           // If current scan has higher tokens or latest turns, update
           if ((sess.total_tokens || 0) >= (existing.total_tokens || 0)) {
@@ -220,6 +221,7 @@ function mergeScanWithArchive(scanResult, archivePath, targetDate) {
             recent_model_usage: pruneRecent(sess.recent_model_usage),
             mtime: sess.mtime || Math.floor(Date.now() / 1000),
             is_deleted_locally: false,
+            is_archived_in_desktop: !!sess.is_archived,
           };
         }
       }
@@ -298,7 +300,7 @@ function mergeScanWithArchive(scanResult, archivePath, targetDate) {
     pEntry.output_tokens += sOutput;
     pEntry.thinking_tokens += sThinking;
     pEntry.sessions++;
-    if (!s.is_deleted_locally) {
+    if (!s.is_deleted_locally && !s.is_archived_in_desktop) {
       pEntry.active_sessions++;
       pEntry.is_archived = false;
     }
@@ -322,6 +324,7 @@ function mergeScanWithArchive(scanResult, archivePath, targetDate) {
       turns: sTurns,
       mtime: s.mtime || 0,
       is_deleted_locally: !!s.is_deleted_locally,
+      is_archived_in_desktop: !!s.is_archived_in_desktop,
     });
 
     // Aggregate by day for heatmap
@@ -446,7 +449,9 @@ function mergeScanWithArchive(scanResult, archivePath, targetDate) {
     .filter((p) => p.active_sessions > 0)
     .map((p) => ({
       ...p,
-      session_items: p.session_items.filter((s) => !s.is_deleted_locally),
+      session_items: p.session_items.filter(
+        (s) => !s.is_deleted_locally && !s.is_archived_in_desktop
+      ),
     }));
 
   const recentModelUsage = Array.from(recentModelMap.values()).sort((a, b) => (a.t || 0) - (b.t || 0));
