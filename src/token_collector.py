@@ -7,6 +7,7 @@ Extracts exact token metrics directly from Antigravity's internal SQLite databas
 import os
 import sys
 import glob
+import hashlib
 import json
 import sqlite3
 import struct
@@ -530,7 +531,24 @@ def extract_session_model(cur):
         pass
     return normalize_model_specs('gemini-3.8-flash-high')
 
-def collect_tokens(target_date=None, target_workspace=""):
+def _db_sort_key(db_path):
+    """Order conversation DBs deterministically so original parent DBs run before forked children."""
+    norm = os.path.normpath(db_path).lower()
+    if f'{os.sep}antigravity-ide{os.sep}' in norm:
+        root_rank = 0
+    elif f'{os.sep}antigravity{os.sep}' in norm:
+        root_rank = 1
+    else:
+        root_rank = 2
+    try:
+        st = os.stat(db_path)
+        birth_ts = getattr(st, 'st_birthtime', None) or st.st_ctime
+    except OSError:
+        birth_ts = 0
+    return (root_rank, birth_ts, norm)
+
+
+def collect_tokens(target_date=None, target_workspace="", data_sources=None):
     if not target_date:
         target_date = datetime.now().strftime('%Y-%m-%d')
     
@@ -570,19 +588,23 @@ def collect_tokens(target_date=None, target_workspace=""):
         "project_sessions": defaultdict(list),
         "daily_map": defaultdict(lambda: {"total": 0, "input": 0, "cached": 0, "output": 0, "thinking": 0, "turns": 0}),
         "recent_model_buckets": defaultdict(lambda: {"total": 0, "input": 0, "cached": 0, "output": 0, "thinking": 0, "turns": 0}),
+        "fork_deduped_ids": [],
     }
 
+    sources = data_sources if data_sources is not None else DATA_SOURCES
     db_paths = []
     all_roots = []
-    for s_dir in DATA_SOURCES:
+    for s_dir in sources:
         root_dir = os.path.dirname(s_dir)
         if os.path.isdir(root_dir):
             all_roots.append(root_dir)
         if os.path.isdir(s_dir):
             db_paths.extend(glob.glob(os.path.join(s_dir, "*.db")))
 
+    db_paths.sort(key=_db_sort_key)
     summaries_by_root, summaries_global = load_summaries_index(all_roots)
 
+    seen_gen_hashes = set()
     active_session = None
     for db_path in db_paths:
         if os.path.getsize(db_path) == 0:
@@ -650,6 +672,8 @@ def collect_tokens(target_date=None, target_workspace=""):
                 try:
                     db_mtime_fallback = int(os.path.getmtime(db_path))
                     rows = cur.execute('SELECT idx, data FROM gen_metadata ORDER BY idx ASC').fetchall()
+                    session_gen_hashes = set()
+                    skipped_fork_dup = False
                     for idx, data in rows:
                         try:
                             top = parse_proto(data)
@@ -659,6 +683,12 @@ def collect_tokens(target_date=None, target_workspace=""):
                                 sub1 = parse_proto(p1)
                                 if 4 not in sub1:
                                     continue
+
+                                turn_fp = hashlib.sha256(p1).digest()
+                                if turn_fp in seen_gen_hashes:
+                                    skipped_fork_dup = True
+                                    continue
+                                session_gen_hashes.add(turn_fp)
 
                                 turn_spec = extract_turn_model(sub1)
 
@@ -756,6 +786,9 @@ def collect_tokens(target_date=None, target_workspace=""):
                                         session_recent_raw.append((ts_sec, turn_spec, tot, inp, cached, out, thinking))
                         except Exception:
                             pass
+                    seen_gen_hashes.update(session_gen_hashes)
+                    if skipped_fork_dup:
+                        summary["fork_deduped_ids"].append(convo_id)
                 except Exception:
                     pass
 

@@ -3,6 +3,16 @@
 本文档记录 **Antigravity Quota & Token Monitor** 扩展的所有重要版本更新。  
 本格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，并遵循 [语义化版本规范 (SemVer)](https://semver.org/lang/zh-CN/)。
 
+## [1.5.4] - 2026-12-03
+
+### 🐛 问题修复：去除跨端 Fork 导入会话的历史 Token 重复统计
+* **自动剔除 CLI / 跨端 Fork 会话继承的前缀重复轮次**（[token_collector.py](src/token_collector.py) / [token_archive.js](src/token_archive.js)）：
+  * 按来源端优先级（`antigravity-ide` < `antigravity` < `antigravity-cli`）与文件创建时间确定父子顺序，确保原始父会话优先计数；
+  * 对每条 `gen_metadata` 子消息生成 SHA-256 指纹并在跨会话间去重，精准剥离 Fork 时完整复制来的历史轮次，只累计分叉之后各自新产生的新增 Token（同会话内部及非 Fork 删除会话不受任何影响）；
+  * 在 `token_archive.js` 中对被去重的 Fork 会话自动覆盖刷新或清理假性冗余归档记录，自动修复本地历史统计、今日大盘与线上同步数值。
+
+---
+
 ## [1.5.3] - 2026-12-03
 
 ### ✨ 功能优化：默认隐藏桌面端已归档会话（完整保留统计数据）

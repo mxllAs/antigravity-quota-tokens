@@ -137,6 +137,9 @@ function mergeScanWithArchive(scanResult, archivePath, targetDate) {
 
   const archive = loadArchive(archivePath);
   const scannedSessionIds = new Set();
+  const forkDedupedSet = new Set(
+    Array.isArray(scanResult?.fork_deduped_ids) ? scanResult.fork_deduped_ids : []
+  );
   const cutoffSec = Math.floor(Date.now() / 1000) - 15 * 86400;
   const pruneRecent = (list) =>
     Array.isArray(list) ? list.filter((e) => e && (e.t || 0) >= cutoffSec) : [];
@@ -169,8 +172,10 @@ function mergeScanWithArchive(scanResult, archivePath, targetDate) {
           existing.is_deleted_locally = false;
           existing.is_archived_in_desktop = !!sess.is_archived;
 
-          // If current scan has higher tokens or latest turns, update
-          if ((sess.total_tokens || 0) >= (existing.total_tokens || 0)) {
+          const isForkDeduped = forkDedupedSet.has(fullId);
+
+          // If current scan has higher tokens, latest turns, or was deduplicated after a fork, update
+          if (isForkDeduped || (sess.total_tokens || 0) >= (existing.total_tokens || 0)) {
             existing.total_tokens = sess.total_tokens || 0;
             existing.input_tokens = sess.input_tokens || 0;
             existing.cached_tokens = sess.cached_tokens || 0;
@@ -179,11 +184,15 @@ function mergeScanWithArchive(scanResult, archivePath, targetDate) {
             existing.turns = sess.turns || 0;
           }
 
-          // Merge daily breakdown
+          // Merge daily breakdown (or replace cleanly if fork duplicates were stripped)
           if (sess.daily && typeof sess.daily === 'object') {
-            if (!existing.daily) existing.daily = {};
-            for (const [d, dVal] of Object.entries(sess.daily)) {
-              existing.daily[d] = dVal;
+            if (isForkDeduped) {
+              existing.daily = { ...sess.daily };
+            } else {
+              if (!existing.daily) existing.daily = {};
+              for (const [d, dVal] of Object.entries(sess.daily)) {
+                existing.daily[d] = dVal;
+              }
             }
           }
 
@@ -228,11 +237,16 @@ function mergeScanWithArchive(scanResult, archivePath, targetDate) {
     }
   }
 
-  // 2. Mark sessions not present on disk as locally deleted (preserves archive!)
+  // 2. Mark sessions not present on disk as locally deleted (preserves archive),
+  //    or purge empty 100%-duplicate forked sessions whose turns belong to parent.
   if (scanResult) {
     for (const [id, s] of Object.entries(archive.sessions)) {
       if (!scannedSessionIds.has(id)) {
-        s.is_deleted_locally = true;
+        if (forkDedupedSet.has(id)) {
+          delete archive.sessions[id];
+        } else {
+          s.is_deleted_locally = true;
+        }
       }
     }
   }
