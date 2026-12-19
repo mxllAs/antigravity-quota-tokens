@@ -3,6 +3,19 @@
 本文档记录 **Antigravity Quota & Token Monitor** 扩展的所有重要版本更新。  
 本格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，并遵循 [语义化版本规范 (SemVer)](https://semver.org/lang/zh-CN/)。
 
+## [1.5.6] - 2026-12-19
+
+### 🐛 问题修复：彻底解决配额缓存滞后、多实例 PID 复用与手动刷新被吞问题
+* **强制穿透语言服务 ~5 分钟内存缓存**（[quota_detector.js](src/quota_detector.js)）：
+  * 实测发现新版 `agy.exe` 与桌面端 `language_server.exe` 对不带参数的 `GetUserStatus` / `RetrieveUserQuotaSummary` 会返回长达约 5 分钟的内存缓存；改为在实时查询时显式传入 `{ forceRefresh: true }`（非 200 自动回退兼容旧版），每次手动或定时刷新都能直连上游拿到最新实时配额；
+  * 修复后端评分只识别 CLI `--hub` / `agy` 而忽略桌面端 `--subclient_type hub` / `language_server` 的问题，并在读取存活进程列表时过滤掉 Windows 回收复用 PID 产生的失效 `daemon/*.json` 记录。
+* **手动刷新防丢机制**（[extension.js](extension.js)）：
+  * 新增 `pendingForceRefresh` 排队标记，确保在后台定时刷新刚好执行期间点击“刷新”时，会在本轮结束后立即补跑一次完整强制刷新再提示完成，不再被 `isRefreshing` 直接跳过。
+* **修正 5h 配额禁用时的标签误导**（[app.js](src/views/app.js)）：
+  * 当周配额耗尽导致 5h 池被官方禁用（`five_hour` 为 `null`）时，主卡片消耗文案正确显示为「周消耗」，不再误显示为「5h消耗」。
+
+---
+
 ## [1.5.5] - 2026-12-19
 
 ### ✨ 新模型适配 & 侧边栏体验优化

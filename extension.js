@@ -13,7 +13,8 @@ let statusBarItem;
 let autoRefreshTimer = null;
 let lastQuotaData = null;
 let lastTokenData = null;
-let isRefreshing = false;
+let refreshPromise = null;
+let pendingForceRefresh = false;
 let webviewProvider = null;
 let extensionContext = null;
 let lastRemoteSyncTime = 0;
@@ -195,16 +196,13 @@ async function fetchTokens() {
 
 // ==================== Data Sync & Status Bar ====================
 
-async function updateDataAndStatusBar(force = false) {
-  if (isRefreshing) return;
-  isRefreshing = true;
-
+async function runSingleRefresh(runForce) {
   try {
     const wsFolders = vscode.workspace.workspaceFolders || [];
     const workspaceDir = wsFolders.length > 0 ? wsFolders[0].uri.fsPath : '';
 
     const [quota, rawTokens] = await Promise.all([
-      getLiveQuota(force, {
+      getLiveQuota(runForce, {
         appRoot: vscode.env.appRoot,
         workspaceDir,
       }),
@@ -246,9 +244,28 @@ async function updateDataAndStatusBar(force = false) {
       statusBarItem.text = '$(warning) AI Quota';
       statusBarItem.tooltip = `Antigravity Quota error: ${err.message}`;
     }
-  } finally {
-    isRefreshing = false;
   }
+}
+
+async function updateDataAndStatusBar(force = false) {
+  if (force) pendingForceRefresh = true;
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = (async () => {
+    try {
+      let first = true;
+      while (first || pendingForceRefresh) {
+        const runForce = (first && force) || pendingForceRefresh;
+        first = false;
+        pendingForceRefresh = false;
+        await runSingleRefresh(runForce);
+      }
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
 }
 
 function renderStatusBar() {

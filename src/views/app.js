@@ -473,6 +473,15 @@ function renderData(quota, tokens) {
       }
     }
 
+    const formatUsedText = (group, usedPct) =>
+      (group.five_hour
+        ? t.fiveHUsed
+        : currentLang === 'en'
+          ? 'Weekly Used: '
+          : '周消耗: ') +
+      usedPct +
+      '%';
+
     // 2. Quotas (Gemini Pool & Claude/GPT Pool)
     if (quota.gemini) {
       const g = quota.gemini;
@@ -491,7 +500,7 @@ function renderData(quota, tokens) {
       document.getElementById('geminiBar').style.width =
         fiveH.remaining_pct + '%';
       document.getElementById('geminiUsed').innerText =
-        t.fiveHUsed + fiveH.used_pct + '%';
+        formatUsedText(g, fiveH.used_pct);
       const cd = formatCountdown(fiveH.reset_time);
       setResetLabel('geminiReset', 'geminiResetWrap', t.resetPrefix, cd);
 
@@ -585,7 +594,7 @@ function renderData(quota, tokens) {
       document.getElementById('claudeBar').style.width =
         fiveH.remaining_pct + '%';
       document.getElementById('claudeUsed').innerText =
-        t.fiveHUsed + fiveH.used_pct + '%';
+        formatUsedText(c, fiveH.used_pct);
       const cd = formatCountdown(fiveH.reset_time);
       setResetLabel('claudeReset', 'claudeResetWrap', t.resetPrefix, cd);
 

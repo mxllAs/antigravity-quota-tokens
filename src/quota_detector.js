@@ -86,9 +86,15 @@ function execCommand(cmd) {
   });
 }
 
-function queryRpc(port, csrfToken, protocol, endpoint = 'GetUserStatus') {
+function queryRpc(
+  port,
+  csrfToken,
+  protocol,
+  endpoint = 'GetUserStatus',
+  payload = { wrapper_data: {} }
+) {
   const lib = protocol === 'https' ? https : http;
-  const body = JSON.stringify({ wrapper_data: {} });
+  const body = JSON.stringify(payload);
 
   return new Promise((resolve) => {
     const req = lib.request(
@@ -104,7 +110,7 @@ function queryRpc(port, csrfToken, protocol, endpoint = 'GetUserStatus') {
           'Connect-Protocol-Version': '1',
         },
         rejectUnauthorized: false,
-        timeout: 2500,
+        timeout: 3000,
       },
       (res) => {
         let data = '';
@@ -131,6 +137,16 @@ function queryRpc(port, csrfToken, protocol, endpoint = 'GetUserStatus') {
     req.write(body);
     req.end();
   });
+}
+
+async function queryQuotaRpc(port, csrfToken, protocol, endpoint) {
+  // Newer Antigravity hubs cache GetUserStatus / RetrieveUserQuotaSummary for ~5 minutes
+  // unless { forceRefresh: true } is explicitly passed. Fall back cleanly for older builds.
+  const fresh = await queryRpc(port, csrfToken, protocol, endpoint, {
+    forceRefresh: true,
+  });
+  if (fresh) return fresh;
+  return queryRpc(port, csrfToken, protocol, endpoint, { wrapper_data: {} });
 }
 
 function isPidAlive(pid) {
@@ -196,10 +212,16 @@ function readDaemonCandidates(procByPid) {
           continue;
         }
         const proc = procByPid.get(pid);
+        // On Windows, dead daemon PIDs are frequently recycled by unrelated processes;
+        // when we have the live process table, require an actual agy/language_server match.
+        if (procByPid.size > 0 && !proc) {
+          continue;
+        }
         results.push({
           pid,
           cmd: proc?.cmd || '',
           exe: proc?.exe || '',
+          subclientType: info?.subclientType || '',
           csrfToken,
           httpsPort,
           httpPort,
@@ -234,8 +256,14 @@ async function listServerCandidates(options = {}) {
     if (hostAppRoot && full.includes(hostAppRoot)) {
       score += 10000;
     }
-    // 3. agy hub process (official backend for new Antigravity IDE)
-    if (full.includes('--hub') || full.includes('agy')) {
+    // 3. Hub backend process (both GUI language_server --subclient_type hub and CLI agy --hub)
+    if (
+      full.includes('--subclient_type hub') ||
+      cand.subclientType === 'hub' ||
+      full.includes('language_server')
+    ) {
+      score += 8500;
+    } else if (full.includes('--hub') || full.includes('agy')) {
       score += 8000;
     }
     // 4. Exact match with the running editor host's executable folder
@@ -402,6 +430,17 @@ async function scanForLanguageServer(options = {}) {
   return null;
 }
 
+function buildBucketItem(frac, resetTime, desc = '') {
+  const safeFrac = Math.max(0, Math.min(1, Number(frac ?? 1)));
+  const rem = Math.round(safeFrac * 100);
+  return {
+    remaining_pct: rem,
+    used_pct: Math.max(0, 100 - rem),
+    reset_time: resetTime,
+    desc,
+  };
+}
+
 function parseQuota(status, quotaSummary) {
   if (!status && !quotaSummary) return null;
 
@@ -421,16 +460,14 @@ function parseQuota(status, quotaSummary) {
     let weekly = null;
 
     for (const b of group.buckets) {
+      if (b.disabled) continue;
       const win = (b.window || '').toLowerCase();
       const name = b.displayName || '';
-      const rem = Math.round((b.remainingFraction ?? 1) * 100);
-      const used = Math.max(0, 100 - rem);
-      const item = {
-        remaining_pct: rem,
-        used_pct: used,
-        reset_time: b.resetTime,
-        desc: b.description || '',
-      };
+      const item = buildBucketItem(
+        b.remainingFraction ?? 1,
+        b.resetTime,
+        b.description || ''
+      );
 
       if (
         win === '5h' ||
@@ -516,37 +553,29 @@ function parseQuota(status, quotaSummary) {
     }
 
     if (!geminiSummary && geminiModel) {
-      const rem = Math.round(
-        (geminiModel.quotaInfo.remainingFraction ?? 1) * 100
+      const item = buildBucketItem(
+        geminiModel.quotaInfo.remainingFraction ?? 1,
+        geminiModel.quotaInfo.resetTime
       );
-      const item = {
-        remaining_pct: rem,
-        used_pct: Math.max(0, 100 - rem),
-        reset_time: geminiModel.quotaInfo.resetTime,
-      };
       geminiSummary = {
         five_hour: item,
         weekly: null,
-        remaining_pct: rem,
-        used_pct: Math.max(0, 100 - rem),
+        remaining_pct: item.remaining_pct,
+        used_pct: item.used_pct,
         reset_time: geminiModel.quotaInfo.resetTime,
       };
     }
 
     if (!claudeSummary && claudeModel && has_claude) {
-      const rem = Math.round(
-        (claudeModel.quotaInfo.remainingFraction ?? 1) * 100
+      const item = buildBucketItem(
+        claudeModel.quotaInfo.remainingFraction ?? 1,
+        claudeModel.quotaInfo.resetTime
       );
-      const item = {
-        remaining_pct: rem,
-        used_pct: Math.max(0, 100 - rem),
-        reset_time: claudeModel.quotaInfo.resetTime,
-      };
       claudeSummary = {
         five_hour: item,
         weekly: null,
-        remaining_pct: rem,
-        used_pct: Math.max(0, 100 - rem),
+        remaining_pct: item.remaining_pct,
+        used_pct: item.used_pct,
         reset_time: claudeModel.quotaInfo.resetTime,
       };
     }
@@ -660,8 +689,8 @@ function parseQuota(status, quotaSummary) {
 async function fetchLiveQuotaFromConn(conn) {
   try {
     const [rawStatus, rawSummary] = await Promise.all([
-      queryRpc(conn.port, conn.csrfToken, conn.protocol, 'GetUserStatus'),
-      queryRpc(
+      queryQuotaRpc(conn.port, conn.csrfToken, conn.protocol, 'GetUserStatus'),
+      queryQuotaRpc(
         conn.port,
         conn.csrfToken,
         conn.protocol,
@@ -681,7 +710,6 @@ async function getLiveQuota(forceRefresh = false, options = {}) {
     return cachedQuota;
   }
 
-  // Invalidate cache if forceRefresh
   if (forceRefresh) {
     cachedConn = null;
     cachedQuota = null;
@@ -689,13 +717,12 @@ async function getLiveQuota(forceRefresh = false, options = {}) {
     const q = await fetchLiveQuotaFromConn(cachedConn);
     if (q) {
       cachedQuota = q;
-      lastQueryTime = now;
+      lastQueryTime = Date.now();
       return cachedQuota;
     }
     cachedConn = null;
   }
 
-  // Scan for language server
   try {
     const conn = await scanForLanguageServer(options);
     if (conn) {
@@ -708,7 +735,7 @@ async function getLiveQuota(forceRefresh = false, options = {}) {
       const q = await fetchLiveQuotaFromConn(cachedConn);
       if (q) {
         cachedQuota = q;
-        lastQueryTime = now;
+        lastQueryTime = Date.now();
         return cachedQuota;
       }
     }
