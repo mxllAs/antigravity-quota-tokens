@@ -1438,5 +1438,26 @@ function commitCliContextWindow(preset) {
   });
 })();
 
+(function bindTopDepthScroll() {
+  const root = document.documentElement;
+  let rafId = 0;
+  const applyDepth = () => {
+    rafId = 0;
+    const scrollTop =
+      window.scrollY ||
+      document.documentElement.scrollTop ||
+      document.body.scrollTop ||
+      0;
+    const opacity = Math.max(0, Math.min(1, scrollTop / 28));
+    root.style.setProperty('--top-depth-opacity', opacity.toFixed(3));
+  };
+  const schedule = () => {
+    if (!rafId) rafId = requestAnimationFrame(applyDepth);
+  };
+  window.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', schedule, { passive: true });
+  applyDepth();
+})();
+
 // Ready handshake
 vscode.postMessage({ command: 'ready' });

@@ -31,6 +31,8 @@
       --heat-l3: #26a641;
       --heat-l4: #39d353;
       --session-bg: rgba(0, 0, 0, 0.2);
+      --scroll-depth-bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #23252b));
+      --top-depth-opacity: 0;
     }
 
     /* Light Theme Adaptive Overrides */
@@ -59,6 +61,7 @@
       --heat-l3: #30a14e;
       --heat-l4: #216e39;
       --session-bg: #f8fafc;
+      --scroll-depth-bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #f8fafc));
     }
 
     * {
@@ -99,11 +102,48 @@
       user-select: none;
     }
 
+    /* Top Depth-of-Field Scroll Fade (progressive blur + theme-matched mist) */
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 36px;
+      pointer-events: none;
+      z-index: 40;
+      opacity: var(--top-depth-opacity, 0);
+      transition: opacity 0.12s linear;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      background: linear-gradient(
+        to bottom,
+        var(--scroll-depth-bg) 0%,
+        transparent 100%
+      );
+      mask-image: linear-gradient(
+        to bottom,
+        #000 0%,
+        rgba(0, 0, 0, 0.78) 38%,
+        rgba(0, 0, 0, 0.28) 72%,
+        transparent 100%
+      );
+      -webkit-mask-image: linear-gradient(
+        to bottom,
+        #000 0%,
+        rgba(0, 0, 0, 0.78) 38%,
+        rgba(0, 0, 0, 0.28) 72%,
+        transparent 100%
+      );
+    }
+
     /* Top Bar */
     .top-bar {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       margin-bottom: 10px;
       padding-bottom: 8px;
       border-bottom: 1px solid var(--border-card);
@@ -117,11 +157,20 @@
       display: flex;
       align-items: center;
       gap: 6px;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .top-title > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .top-actions {
       display: flex;
+      align-items: center;
       gap: 6px;
+      flex-shrink: 0;
     }
 
     .btn-icon {
@@ -133,10 +182,33 @@
       cursor: pointer;
       font-size: 11px;
       font-weight: 500;
-      display: flex;
+      display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 4px;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: all 0.2s ease;
+    }
+
+    @media (max-width: 390px) {
+      .top-actions {
+        width: 100%;
+      }
+      .top-actions .btn-icon {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 5px 6px;
+      }
+    }
+
+    @media (max-width: 260px) {
+      .top-actions .btn-icon > span {
+        display: none;
+      }
+      .top-actions .btn-icon {
+        padding: 5px;
+      }
     }
 
     .btn-icon:hover {

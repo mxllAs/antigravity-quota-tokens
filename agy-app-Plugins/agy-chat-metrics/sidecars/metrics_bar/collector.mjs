@@ -26,9 +26,15 @@ const MODEL_ALIASES = {
   MODEL_PLACEHOLDER_M427: 'Gemini 4 Carbon (High)',
   MODEL_PLACEHOLDER_M437: 'Gemini 4 Carbon (Medium)',
   MODEL_PLACEHOLDER_M438: 'Gemini 4 Carbon (Low)',
+  MODEL_PLACEHOLDER_M556: 'Gemini 4 Helium (High)',
+  MODEL_PLACEHOLDER_M557: 'Gemini 4 Helium (Medium)',
+  MODEL_PLACEHOLDER_M558: 'Gemini 4 Helium (Low)',
+  MODEL_PLACEHOLDER_M559: 'Gemini 4 Helium (XHigh)',
+  MODEL_PLACEHOLDER_M561: 'Gemini 4 Helium (High)',
+  MODEL_PLACEHOLDER_M562: 'Gemini 4 Helium (XHigh)',
   MODEL_PLACEHOLDER_M667: 'Orchestrator (Carbon)',
   MODEL_PLACEHOLDER_M668: 'Orchestrator (Argon)',
-  MODEL_PLACEHOLDER_M669: 'Gemini 4 Hydrogen (Orchestrator)',
+  MODEL_PLACEHOLDER_M669: 'Gemini Helium (Orchestrator)',
   MODEL_PLACEHOLDER_M681: 'Orchestrator (Argon)',
   MODEL_PLACEHOLDER_M318: 'Gemini 3.8 Flash (High)',
   MODEL_PLACEHOLDER_M319: 'Gemini 3.8 Flash (Medium)',
@@ -51,9 +57,11 @@ function formatModelName(raw, catalog = null) {
     return catalog.get(raw).displayName;
   }
   const lower = raw.toLowerCase();
+  if (lower.includes('orchestrator') && lower.includes('helium')) return 'Gemini Helium (Orchestrator)';
   if (lower.includes('orchestrator') && lower.includes('neon')) return 'Orchestrator (Neon)';
   if (lower.includes('orchestrator') && lower.includes('carbon')) return 'Orchestrator (Carbon)';
   if (lower.includes('orchestrator') && lower.includes('argon')) return 'Orchestrator (Argon)';
+  if (lower.includes('helium')) return 'Gemini 4 Helium';
   if (lower.includes('neon')) return 'Gemini 4 Neon';
   if (lower.includes('hydrogen')) return 'Gemini 4 Hydrogen';
   if (lower.includes('carbon')) return 'Gemini 4 Carbon';
@@ -212,7 +220,7 @@ function resolveModelMaxTokens(rawCandidates, modelDisplay, catalog, compactionF
     if (hit && hit.maxTokens) return hit.maxTokens;
   }
   const lower = (modelDisplay || rawCandidates.join(' ')).toLowerCase();
-  if (/gemini\s*[34]|hydrogen|neon|argon|carbon|orchestrator/i.test(lower)) return 1048576;
+  if (/gemini\s*[34]|hydrogen|helium|neon|argon|carbon|orchestrator/i.test(lower)) return 1048576;
   if (/claude.*5\.5/i.test(lower)) return 1000000;
   if (/gpt-oss-120b/i.test(lower)) return 131072;
   return compactionFallback || null;

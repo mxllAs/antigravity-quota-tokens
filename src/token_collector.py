@@ -294,9 +294,15 @@ PLACEHOLDER_MODEL_MAP = {
     'MODEL_PLACEHOLDER_M530': ('gemini-4-hydrogen-tiered-high', 'Gemini 4 Hydrogen', 1048576, '1M'),
     'MODEL_PLACEHOLDER_M531': ('gemini-4-hydrogen-tiered-xhigh', 'Gemini 4 Hydrogen', 1048576, '1M'),
     'MODEL_PLACEHOLDER_M578': ('gemini-4-hydrogen-sonar', 'Gemini 4 Hydrogen', 1048576, '1M'),
+    'MODEL_PLACEHOLDER_M556': ('gemini-helium-high', 'Gemini 4 Helium', 1048576, '1M'),
+    'MODEL_PLACEHOLDER_M557': ('gemini-helium-medium', 'Gemini 4 Helium', 1048576, '1M'),
+    'MODEL_PLACEHOLDER_M558': ('gemini-helium-low', 'Gemini 4 Helium', 1048576, '1M'),
+    'MODEL_PLACEHOLDER_M559': ('gemini-helium-xhigh', 'Gemini 4 Helium', 1048576, '1M'),
+    'MODEL_PLACEHOLDER_M561': ('gemini-helium-tiered-high', 'Gemini 4 Helium', 1048576, '1M'),
+    'MODEL_PLACEHOLDER_M562': ('gemini-helium-tiered-xhigh', 'Gemini 4 Helium', 1048576, '1M'),
     'MODEL_PLACEHOLDER_M667': ('gemini-pro-orchestrator', 'Orchestrator (Carbon)', 1048576, '1M'),
     'MODEL_PLACEHOLDER_M668': ('gemini-pro-orchestrator-g1-pro', 'Orchestrator (Argon)', 1048576, '1M'),
-    'MODEL_PLACEHOLDER_M669': ('gemini-pro-orchestrator-g1-pro', 'Orchestrator (Argon)', 1048576, '1M'),
+    'MODEL_PLACEHOLDER_M669': ('gemini-flash-worker-agy', 'Gemini Helium (Orchestrator)', 1048576, '1M'),
     'MODEL_PLACEHOLDER_M681': ('gemini-pro-orchestrator-argon', 'Orchestrator (Argon)', 1048576, '1M'),
     'MODEL_PLACEHOLDER_M417': ('gemini-4-argon-high', 'Gemini 4 Argon', 1048576, '1M'),
     'MODEL_PLACEHOLDER_M418': ('gemini-4-argon-medium', 'Gemini 4 Argon', 1048576, '1M'),
@@ -371,8 +377,15 @@ def normalize_model_specs(raw):
             'context_label': ctx_lbl
         }
 
-    # Orchestrator (Carbon / Neon / Argon) - check before 'pro' and 'argon'/'gemini'
+    # Orchestrator (Carbon / Neon / Helium / Argon) - check before 'pro' and element names
     if 'orchestrator' in raw_lower:
+        if 'helium' in raw_lower:
+            return {
+                'id': raw_clean or 'gemini-flash-worker-agy',
+                'name': 'Gemini Helium (Orchestrator)',
+                'context_window': 1048576,
+                'context_label': '1M'
+            }
         if 'neon' in raw_lower:
             return {
                 'id': raw_clean or 'gemini-pro-orchestrator-neon',
@@ -421,8 +434,37 @@ def normalize_model_specs(raw):
             'context_label': '1M'
         }
 
+    # Gemini 4 Helium - check before generic 'gemini-4' and Flash fallback
+    if 'helium' in raw_lower:
+        return {
+            'id': raw_clean or 'gemini-4-helium',
+            'name': 'Gemini 4 Helium',
+            'context_window': 1048576,
+            'context_label': '1M'
+        }
+
     # Gemini 4 Argon
-    if 'argon' in raw_lower or 'gemini-4' in raw_lower or 'gemini 4' in raw_lower:
+    if 'argon' in raw_lower:
+        return {
+            'id': raw_clean or 'gemini-4-argon',
+            'name': 'Gemini 4 Argon',
+            'context_window': 1048576,
+            'context_label': '1M'
+        }
+
+    # Future Gemini element models (e.g. gemini-4-krypton / Gemini Krypton (High))
+    m_elem = re.match(r'^gemini[\s\-]+(?:4[\s\-]+)?([a-z]{3,16})(?:[\s\-\(]|$)', raw_lower)
+    if m_elem:
+        elem = m_elem.group(1)
+        if elem not in ('flash', 'pro', 'lite', 'image', 'worker', 'nano', 'tab', 'trial', 'tiered', 'sonar', 'models'):
+            return {
+                'id': raw_clean or f'gemini-4-{elem}',
+                'name': f'Gemini 4 {elem.capitalize()}',
+                'context_window': 1048576,
+                'context_label': '1M'
+            }
+
+    if 'gemini-4' in raw_lower or 'gemini 4' in raw_lower:
         return {
             'id': raw_clean or 'gemini-4-argon',
             'name': 'Gemini 4 Argon',

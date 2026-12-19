@@ -3,6 +3,20 @@
 本文档记录 **Antigravity Quota & Token Monitor** 扩展的所有重要版本更新。  
 本格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，并遵循 [语义化版本规范 (SemVer)](https://semver.org/lang/zh-CN/)。
 
+## [1.5.5] - 2026-12-19
+
+### ✨ 新模型适配 & 侧边栏体验优化
+* **完整支持 Google 新模型 `Gemini Helium` 及 `Gemini Helium (Orchestrator)`**（[token_collector.py](src/token_collector.py) / [quota_detector.js](src/quota_detector.js) / [collector.mjs](agy-app-Plugins/agy-chat-metrics/sidecars/metrics_bar/collector.mjs)）：
+  * 新增 `MODEL_PLACEHOLDER_M556`～`M559`、`M561`、`M562` 映射至 **`Gemini 4 Helium`**（`1M` 上下文），避免新模型轮次被兜底误归类为 `Gemini 3.8 Flash` 或 `Gemini 4 Argon`；同步将 `MODEL_PLACEHOLDER_M669`（`gemini-flash-worker-agy`）更新为 **`Gemini Helium (Orchestrator)`**；
+  * 新增通用的 `Gemini <新元素>` 识别兜底规则，降低后续新元素模型出现误判的概率；
+  * 配额检测与桌面端插件 `agy-chat-metrics` 同步补全 `helium` 识别与 `1M` 上下文匹配。
+* **侧边栏顶部滚动渐进式景深模糊**（[style.css](src/views/style.css) / [app.js](src/views/app.js)）：
+  * 新增滚动感知的 `body::before` 景深遮罩（`backdrop-filter: blur(8px)` + 渐隐 `mask-image` + 主题色 `--vscode-sideBar-background`），顶部静止时保持清晰，下滑时内容柔和虚化淡入标题栏下方。
+* **顶栏窄屏排版防折行优化**（[style.css](src/views/style.css)）：
+  * 禁止标题与按钮文字硬拆成两行（`white-space: nowrap`）；窄屏侧边栏（`≤ 390px`）自动切为“标题一行 + 4 枚等比铺开操作按钮一行”，超窄屏（`≤ 260px`）自动切换纯图标模式。
+
+---
+
 ## [1.5.4] - 2026-12-03
 
 ### 🐛 问题修复：去除跨端 Fork 导入会话的历史 Token 重复统计
