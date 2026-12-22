@@ -530,9 +530,15 @@ export function buildWidgetScript(bindingName) {
         tick.classList.add('hidden');
       }
 
-      $('popCtxNums').textContent = ctx
-        ? compactNum(ctx.usedTokens) + ' / ' + (ctx.maxTokens ? compactNum(ctx.maxTokens) : '—') + (pct !== null ? ' (' + pct.toFixed(1) + '%)' : '')
+      const numsEl = $('popCtxNums');
+      numsEl.textContent = ctx
+        ? compactNum(ctx.usedTokens) + ' / ' + (ctx.maxTokens ? compactNum(ctx.maxTokens) : '—') + (pct !== null ? ' (' + pct.toFixed(1) + '%)' : '') + (ctx.isEstimated ? ' ≈' : '')
         : '暂无采样';
+      numsEl.title = ctx
+        ? (ctx.isEstimated
+            ? '当前轮次尚未返回真实 usage，暂用客户端估算值'
+            : '基于真实 API inputTokens + cacheReadTokens' + (ctx.estimatedTokens != null ? '（客户端粗估: ' + compactNum(ctx.estimatedTokens) + '）' : ''))
+        : '';
 
       const compEl = $('popCtxCompact');
       const compRow = $('popCtxCompactRow');

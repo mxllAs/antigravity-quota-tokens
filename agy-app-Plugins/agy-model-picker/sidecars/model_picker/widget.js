@@ -407,11 +407,17 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
     for (const entry of byBase.values()) {
       if (!entry.allDisabled && liveQuotaSnapshot?.ok) {
         const live = lookupLiveSummaryQuota(entry.baseName);
-        if (live && typeof live.remainingFraction === 'number') {
-          entry.quotaFraction = live.remainingFraction;
+        if (live) {
+          if (typeof live.remainingFraction === 'number') {
+            entry.quotaFraction = live.remainingFraction;
+          }
           if (live.resetTimeSeconds != null) {
             entry.resetTimeSeconds = live.resetTimeSeconds;
           }
+          entry.fiveFraction = typeof live.fiveFraction === 'number' ? live.fiveFraction : null;
+          entry.fiveResetSeconds = live.fiveResetSeconds ?? null;
+          entry.weeklyFraction = typeof live.weeklyFraction === 'number' ? live.weeklyFraction : null;
+          entry.weeklyResetSeconds = live.weeklyResetSeconds ?? null;
         }
       }
       entry.tiers = TIER_ORDER
@@ -468,6 +474,10 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
               allDisabled: true,
               quotaFraction: qFrac,
               resetTimeSeconds: rSec,
+              fiveFraction: refEntry?.fiveFraction ?? (typeof live?.fiveFraction === 'number' ? live.fiveFraction : null),
+              fiveResetSeconds: refEntry?.fiveResetSeconds ?? live?.fiveResetSeconds ?? null,
+              weeklyFraction: refEntry?.weeklyFraction ?? (typeof live?.weeklyFraction === 'number' ? live.weeklyFraction : null),
+              weeklyResetSeconds: refEntry?.weeklyResetSeconds ?? live?.weeklyResetSeconds ?? null,
             };
             plannerByBase.set(pBase, pEntry);
           }
@@ -524,6 +534,10 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
           tagDescription: DESC_ZH_BY_BASE['Orchestrator'],
           quotaFraction: activePlannerEntry?.quotaFraction ?? (typeof primaryOrchOpt.quotaInfo?.remainingFraction === 'number' ? primaryOrchOpt.quotaInfo.remainingFraction : null),
           resetTimeSeconds: activePlannerEntry?.resetTimeSeconds ?? parseResetSec(primaryOrchOpt.quotaInfo?.resetTime),
+          fiveFraction: activePlannerEntry?.fiveFraction ?? null,
+          fiveResetSeconds: activePlannerEntry?.fiveResetSeconds ?? null,
+          weeklyFraction: activePlannerEntry?.weeklyFraction ?? null,
+          weeklyResetSeconds: activePlannerEntry?.weeklyResetSeconds ?? null,
         };
         byBase.set('Orchestrator', orchEntry);
       }
@@ -556,6 +570,70 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
     return hrs + 'h ' + mins + 'm 后重置';
   }
 
+  function formatCompactReset(sec) {
+    if (!sec || !Number.isFinite(sec)) return '';
+    const diffMs = sec * 1000 - Date.now();
+    if (diffMs <= 0) return '即将重置';
+    const totalMin = Math.round(diffMs / 60000);
+    if (totalMin < 60) return totalMin + 'm';
+    const hrs = Math.floor(totalMin / 60);
+    const mins = totalMin % 60;
+    if (hrs >= 24) {
+      const days = Math.floor(hrs / 24);
+      const remHrs = hrs % 24;
+      return remHrs > 0 ? (days + 'd ' + remHrs + 'h') : (days + 'd');
+    }
+    return mins > 0 ? (hrs + 'h' + mins + 'm') : (hrs + 'h');
+  }
+
+  function formatPoolQuotaTitle(entry) {
+    if (!entry) return '';
+    const parts = [];
+    if (typeof entry.fiveFraction === 'number') {
+      const pct = Math.round(entry.fiveFraction * 100) + '%';
+      const rt = formatCompactReset(entry.fiveResetSeconds);
+      parts.push('5h ' + pct + (rt ? ' (' + rt + ' 后重置)' : ''));
+    }
+    if (typeof entry.weeklyFraction === 'number') {
+      const pct = Math.round(entry.weeklyFraction * 100) + '%';
+      const rt = formatCompactReset(entry.weeklyResetSeconds);
+      parts.push('周 ' + pct + (rt ? ' (' + rt + ' 后重置)' : ''));
+    }
+    if (!parts.length && entry.quotaFraction != null) {
+      parts.push('配额 ' + Math.round(entry.quotaFraction * 100) + '%');
+    }
+    return parts.join(' · ');
+  }
+
+  function getWorstQuotaNum(entry) {
+    if (!entry) return null;
+    const nums = [];
+    if (typeof entry.fiveFraction === 'number') nums.push(Math.round(entry.fiveFraction * 100));
+    if (typeof entry.weeklyFraction === 'number') nums.push(Math.round(entry.weeklyFraction * 100));
+    if (!nums.length && entry.quotaFraction != null) nums.push(Math.round(entry.quotaFraction * 100));
+    return nums.length ? Math.min(...nums) : null;
+  }
+
+  function buildPoolBadgeHtml(entry, labelPrefix) {
+    if (!entry) return '';
+    const has5h = typeof entry.fiveFraction === 'number';
+    const hasWk = typeof entry.weeklyFraction === 'number';
+    if (!has5h && !hasWk) return '';
+    const segs = [];
+    if (has5h) {
+      const p5 = Math.round(entry.fiveFraction * 100);
+      const t5 = quotaTone(p5);
+      segs.push('<span class="pool-seg ' + t5.cls + '">5h ' + p5 + '%</span>');
+    }
+    if (hasWk) {
+      const pw = Math.round(entry.weeklyFraction * 100);
+      const tw = quotaTone(pw);
+      segs.push('<span class="pool-seg ' + tw.cls + '">周 ' + pw + '%</span>');
+    }
+    const prefix = labelPrefix ? ('<span class="pool-pfx">' + esc(labelPrefix) + '</span>') : '';
+    return '<span class="pool-chip" title="' + esc(formatPoolQuotaTitle(entry)) + '">' + prefix + segs.join('<span class="pool-sep">·</span>') + '</span>';
+  }
+
   // Create persistent portal host (attached lazily when opened).
   const overlayHost = document.createElement('div');
   overlayHost.setAttribute(HOST_ATTR, '1');
@@ -573,7 +651,6 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         --ag-surface-hover: rgba(15, 23, 42, 0.055);
         --ag-tile-bg: #ffffff;
         --ag-tile-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-        --ag-slider: #f07a38;
         --ag-accent: #f07a38;
         --ag-accent-text: #d95f1e;
         --ag-accent-soft: rgba(240, 122, 56, 0.10);
@@ -682,6 +759,38 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       .q-dot.low { background: #f59e0b; }
       .q-dot.crit { background: #ef4444; }
       .q-dot.zero { background: #94a3b8; }
+      .hdr-q-val.ok { color: inherit; }
+      .hdr-q-val.low { color: #d97706; font-weight: 700; }
+      .hdr-q-val.crit { color: #dc2626; font-weight: 700; }
+      .hdr-q-val.zero { color: #64748b; font-weight: 700; }
+      .panel.is-dark .hdr-q-val.low { color: #fbbf24; }
+      .panel.is-dark .hdr-q-val.crit { color: #f87171; }
+      .panel.is-dark .hdr-q-val.zero { color: #94a3b8; }
+      .hdr-q-rt { opacity: 0.78; }
+      .hdr-q-sep { opacity: 0.45; margin: 0 4px; }
+      .pool-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--ag-surface);
+        border: 1px solid var(--ag-border);
+        font-size: 9.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0;
+      }
+      .pool-pfx { color: var(--ag-muted); margin-right: 1px; }
+      .pool-sep { opacity: 0.4; }
+      .pool-seg.ok { color: #059669; }
+      .pool-seg.low { color: #d97706; font-weight: 700; }
+      .pool-seg.crit { color: #dc2626; font-weight: 700; }
+      .pool-seg.zero { color: #64748b; font-weight: 700; }
+      .panel.is-dark .pool-seg.ok { color: #34d399; }
+      .panel.is-dark .pool-seg.low { color: #fbbf24; }
+      .panel.is-dark .pool-seg.crit { color: #f87171; }
+      .panel.is-dark .pool-seg.zero { color: #94a3b8; }
       .hdr-actions {
         display: inline-flex;
         align-items: center;
@@ -1112,6 +1221,33 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       .comp-btn.active .comp-meta {
         color: var(--ag-accent-text);
         background: rgba(240, 122, 56, 0.15);
+      }
+      .comp-meta-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+      .comp-meta-wk {
+        font-size: 9.5px;
+        font-weight: 700;
+        padding: 1px 5px;
+        border-radius: 999px;
+        font-variant-numeric: tabular-nums;
+        background: var(--ag-surface);
+        color: var(--ag-muted);
+      }
+      .comp-meta-wk.ok { color: #059669; background: rgba(16, 185, 129, 0.09); }
+      .comp-meta-wk.low { color: #d97706; background: rgba(245, 158, 11, 0.12); }
+      .comp-meta-wk.crit { color: #dc2626; background: rgba(239, 68, 68, 0.12); }
+      .comp-meta-wk.zero { color: #64748b; background: rgba(100, 116, 139, 0.12); }
+      .panel.is-dark .comp-meta-wk.ok { color: #34d399; }
+      .panel.is-dark .comp-meta-wk.low { color: #fbbf24; }
+      .panel.is-dark .comp-meta-wk.crit { color: #f87171; }
+      .panel.is-dark .comp-meta-wk.zero { color: #94a3b8; }
+      .comp-btn.active .comp-meta-wk.ok {
+        color: var(--ag-accent-text);
+        background: rgba(240, 122, 56, 0.13);
       }
       .comp-btn.comp-btn-full {
         grid-column: 1 / -1;
@@ -1866,13 +2002,36 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
     const activeElMeta = activeEntry?.element;
 
     const activeQuotaNum = activeEntry?.quotaFraction != null ? Math.round(activeEntry.quotaFraction * 100) : null;
-    const quotaPct = activeQuotaNum != null ? activeQuotaNum + '%' : '—';
-    const qTone = quotaTone(activeQuotaNum);
-    const resetText = formatResetTime(activeEntry?.resetTimeSeconds);
-    const subLine = [
-      quotaPct !== '—' ? ('配额 ' + quotaPct) : '',
-      resetText,
-    ].filter(Boolean).join(' · ') || (activeTier ? ('强度 ' + activeTier) : '标准模式');
+    const worstQuotaNum = getWorstQuotaNum(activeEntry);
+    const qTone = quotaTone(worstQuotaNum ?? activeQuotaNum);
+    const hasActive5h = typeof activeEntry?.fiveFraction === 'number';
+    const hasActiveWk = typeof activeEntry?.weeklyFraction === 'number';
+    let subLineHtml = '';
+    if (hasActive5h || hasActiveWk) {
+      const parts = [];
+      if (hasActive5h) {
+        const p5 = Math.round(activeEntry.fiveFraction * 100);
+        const t5 = quotaTone(p5);
+        const r5 = p5 < 100 ? formatCompactReset(activeEntry.fiveResetSeconds) : '';
+        parts.push('<span class="hdr-q-val ' + t5.cls + '">5h ' + p5 + '%</span>' + (r5 ? '<span class="hdr-q-rt"> ' + esc(r5) + '</span>' : ''));
+      }
+      if (hasActiveWk) {
+        const pw = Math.round(activeEntry.weeklyFraction * 100);
+        const tw = quotaTone(pw);
+        const rw = formatCompactReset(activeEntry.weeklyResetSeconds);
+        parts.push('<span class="hdr-q-val ' + tw.cls + '">周 ' + pw + '%</span>' + (rw ? '<span class="hdr-q-rt"> ' + esc(rw) + '</span>' : ''));
+      }
+      subLineHtml = parts.join('<span class="hdr-q-sep">·</span>');
+    } else {
+      const quotaPct = activeQuotaNum != null ? activeQuotaNum + '%' : '—';
+      const resetText = formatResetTime(activeEntry?.resetTimeSeconds);
+      const subText = [
+        quotaPct !== '—' ? ('配额 ' + quotaPct) : '',
+        resetText,
+      ].filter(Boolean).join(' · ') || (activeTier ? ('强度 ' + activeTier) : '标准模式');
+      subLineHtml = esc(subText);
+    }
+    const subTitle = formatPoolQuotaTitle(activeEntry);
 
     const isMaxTierSelected = Boolean(
       activeEntry &&
@@ -1888,32 +2047,50 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       ? renderPeriodicGrid(elements, activeBaseName, activeEntry)
       : renderElementCards(elements, activeBaseName);
 
+    const geminiPoolRef = elements.find((e) => typeof e.weeklyFraction === 'number' || typeof e.fiveFraction === 'number') || elements[0] || null;
+    const geminiPoolChip = buildPoolBadgeHtml(geminiPoolRef, '');
+    const compPoolRef = companions.find((e) => !e.isUnifiedOrchestrator && (typeof e.weeklyFraction === 'number' || typeof e.fiveFraction === 'number')) || null;
+    const compPoolChip = compPoolRef ? buildPoolBadgeHtml(compPoolRef, /claude|gpt/i.test(compPoolRef.baseName) ? '3P' : '') : '';
+
     const compHtml = companions.map((entry) => {
       const isActive = entry.baseName === activeBaseName;
       const pctNum = entry.quotaFraction != null ? Math.round(entry.quotaFraction * 100) : null;
       const pct = pctNum != null ? pctNum + '%' : '';
+      const hasWk = typeof entry.weeklyFraction === 'number';
+      const wkNum = hasWk ? Math.round(entry.weeklyFraction * 100) : null;
+      const wkTone = quotaTone(wkNum);
       const tone = quotaTone(pctNum);
+      const titleAttr = formatPoolQuotaTitle(entry) ? (' title="' + esc(entry.baseName + ' · ' + formatPoolQuotaTitle(entry)) + '"') : '';
+      const isZero = pctNum === 0 || wkNum === 0;
       if (entry.isUnifiedOrchestrator) {
         const pShort = entry.activePlannerEntry?.shortName || '';
         const pTier = entry.activePlannerTier || '';
         const pillText = [pShort, pTier].filter(Boolean).join(' · ');
+        const orchMetaHtml = hasWk
+          ? \`<span class="comp-meta-group"><span class="comp-meta \${tone.cls}">5h \${esc(pct || '—')}</span><span class="comp-meta-wk \${wkTone.cls}">周 \${wkNum}%</span></span>\`
+          : \`<span class="comp-meta \${tone.cls}">\${esc(pct || 'Agent')}</span>\`;
         return \`
-          <button type="button" class="comp-btn comp-btn-full \${isActive ? 'active' : ''} \${pctNum === 0 ? 'is-zero' : ''} \${entry.allDisabled ? 'disabled' : ''}" data-base="Orchestrator">
+          <button type="button" class="comp-btn comp-btn-full \${isActive ? 'active' : ''} \${isZero ? 'is-zero' : ''} \${entry.allDisabled ? 'disabled' : ''}" data-base="Orchestrator"\${titleAttr}>
             <span class="comp-left">
               <span class="comp-orch-icon">OR</span>
               <span class="comp-name">Orchestrator</span>
               \${pillText ? \`<span class="comp-subpill">\${esc(pillText)}</span>\` : ''}
             </span>
-            <span class="comp-meta \${tone.cls}">\${esc(pct || 'Agent')}</span>
+            \${orchMetaHtml}
           </button>
         \`;
       }
-      const shortName = entry.baseName.replace(/^GPT-OSS 120B$/i, 'GPT-OSS 120B');
+      const shortName = entry.baseName;
       const fallbackBadge = entry.baseName.startsWith('Orchestrator') ? 'Agent' : (entry.tiers.length > 1 ? entry.tiers.length + '档' : '固定');
+      // Keep half-width model names untruncated: the 3P pool chip right above shows both 5h & Weekly.
+      // Only swap the per-card pill to 周0% if the weekly pool is exhausted.
+      const compMetaHtml = (hasWk && wkNum === 0)
+        ? \`<span class="comp-meta zero">周0%</span>\`
+        : \`<span class="comp-meta \${tone.cls}">\${esc(pct || fallbackBadge)}</span>\`;
       return \`
-        <button type="button" class="comp-btn \${isActive ? 'active' : ''} \${pctNum === 0 ? 'is-zero' : ''} \${entry.allDisabled ? 'disabled' : ''}" data-base="\${esc(entry.baseName)}">
+        <button type="button" class="comp-btn \${isActive ? 'active' : ''} \${isZero ? 'is-zero' : ''} \${entry.allDisabled ? 'disabled' : ''}" data-base="\${esc(entry.baseName)}"\${titleAttr}>
           <span class="comp-name">\${esc(shortName)}</span>
-          <span class="comp-meta \${tone.cls}">\${esc(pct || fallbackBadge)}</span>
+          \${compMetaHtml}
         </button>
       \`;
     }).join('');
@@ -1938,7 +2115,7 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
           </div>
           <div class="hdr-title-wrap">
             <div class="hdr-title">\${esc(hdrTitle)}</div>
-            <div class="hdr-sub"><span class="q-dot \${qTone.cls}"></span><span>\${esc(subLine)}</span></div>
+            <div class="hdr-sub" title="\${esc(subTitle)}"><span class="q-dot \${qTone.cls}"></span><span>\${subLineHtml}</span></div>
           </div>
         </div>
         <div class="hdr-actions">
@@ -1958,14 +2135,14 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
 
       <div class="sec-label">
         <span>Gemini 4 元素</span>
-        <span class="sec-label-sub">\${viewMode === 'pt' ? 'Periods 1–3' : '按原子序数'}</span>
+        \${geminiPoolChip || \`<span class="sec-label-sub">\${viewMode === 'pt' ? 'Periods 1–3' : '按原子序数'}</span>\`}
       </div>
       \${elementGridHtml}
 
       \${companions.length ? \`
         <div class="sec-label">
           <span>其他模型</span>
-          <span class="sec-label-sub">剩余配额</span>
+          \${compPoolChip || '<span class="sec-label-sub">剩余配额</span>'}
         </div>
         <div class="comp-tray">\${compHtml}</div>
       \` : ''}
@@ -2015,9 +2192,10 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       const tone = quotaTone(pct);
       const tag = entry.allDisabled ? 'Ultra' : (pct !== null ? (pct + '%') : ('P' + el.period));
       const famStyle = familyStyleAttr(el.family) + '--q-color:' + tone.color + ';';
+      const elTip = formatPoolQuotaTitle(entry) ? (' title="' + esc(entry.baseName + ' · ' + formatPoolQuotaTitle(entry)) + '"') : '';
       return \`
         <div class="el-card \${isActive ? 'active' : ''} \${entry.allDisabled ? 'disabled' : ''}"
-             data-base="\${esc(entry.baseName)}" style="\${famStyle}">
+             data-base="\${esc(entry.baseName)}" style="\${famStyle}"\${elTip}>
           <div class="el-top">
             <span>\${String(el.z).padStart(2, '0')}</span>
             <span class="el-tag">\${esc(tag)}</span>
@@ -2066,10 +2244,11 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       const tone = quotaTone(pct);
       const subText = entry.allDisabled ? 'Ultra' : (pct !== null ? pct + '%' : slot.name);
       const famStyle = familyStyleAttr(slot.family) + '--q-color:' + tone.color + ';';
+      const cellTip = formatPoolQuotaTitle(entry) ? (' title="' + esc(entry.baseName + ' · ' + formatPoolQuotaTitle(entry)) + '"') : '';
       return \`
         <div class="pt-cell live \${isActive ? 'active' : ''} \${entry.allDisabled ? 'disabled' : ''}"
              data-base="\${esc(entry.baseName)}"
-             style="\${posStyle + famStyle}">
+             style="\${posStyle + famStyle}"\${cellTip}>
           <span class="pt-z">\${slot.z}</span>
           <span class="pt-fam-dot"></span>
           <span class="pt-sym">\${esc(slot.symbol)}</span>
@@ -2087,10 +2266,6 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
 
   function sliderPosCss(ratio) {
     return 'calc(16px + (100% - 32px) * ' + ratio + ')';
-  }
-
-  function sliderFillCss(ratio) {
-    return 'calc(32px + (100% - 32px) * ' + ratio + ')';
   }
 
   function tierBadgeMeta(tiers, idx) {

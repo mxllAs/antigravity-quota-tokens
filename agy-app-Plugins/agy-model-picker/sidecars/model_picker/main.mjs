@@ -404,6 +404,12 @@ async function fetchLiveQuotaForPicker() {
     const resetTimeSec = primary?.resetTime
       ? Math.floor(Date.parse(primary.resetTime) / 1000)
       : null;
+    const fiveResetSec = five?.resetTime
+      ? Math.floor(Date.parse(five.resetTime) / 1000)
+      : null;
+    const weeklyResetSec = week?.resetTime
+      ? Math.floor(Date.parse(week.resetTime) / 1000)
+      : null;
 
     const entry = {
       name,
@@ -413,10 +419,12 @@ async function fetchLiveQuotaForPicker() {
         typeof five?.remainingFraction === 'number'
           ? five.remainingFraction
           : null,
+      fiveResetSeconds: Number.isFinite(fiveResetSec) ? fiveResetSec : null,
       weeklyFraction:
         typeof week?.remainingFraction === 'number'
           ? week.remainingFraction
           : null,
+      weeklyResetSeconds: Number.isFinite(weeklyResetSec) ? weeklyResetSec : null,
     };
     parsedGroups.push(entry);
 
@@ -521,28 +529,7 @@ async function attachTarget(target) {
   }
 }
 
-function checkLsAlive() {
-  const lsAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
-  if (!lsAddr) return Promise.resolve(true);
-  const idx = lsAddr.lastIndexOf(':');
-  const host = idx > 0 ? lsAddr.slice(0, idx).replace(/^\[|\]$/g, '') : '';
-  const port = idx > 0 ? parseInt(lsAddr.slice(idx + 1), 10) : 0;
-  if (!host || !port) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const sock = net.createConnection({ host, port });
-    const done = (ok) => {
-      sock.destroy();
-      resolve(ok);
-    };
-    sock.setTimeout(1000);
-    sock.once('connect', () => done(true));
-    sock.once('timeout', () => done(false));
-    sock.once('error', () => done(false));
-  });
-}
-
 let ticking = false;
-let lsDeadCount = 0;
 async function tick() {
   if (ticking || exiting) return;
   ticking = true;

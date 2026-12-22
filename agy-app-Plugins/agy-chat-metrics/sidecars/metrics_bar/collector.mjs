@@ -370,24 +370,68 @@ export async function collectChatMetrics(conversationId = null) {
   const displayTps = latestValidTps ?? sessionTps;
 
   let context = null;
+  let latestCwmIdx = -1;
+  let latestCwm = null;
+  let latestCwmCm = null;
+  let latestUsageIdx = -1;
+  let latestActualUsed = null;
+  let latestUsageCm = null;
+
   for (let i = generators.length - 1; i >= 0; i--) {
     const cm = generators[i]?.chatModel;
-    const cwm = cm?.chatStartMetadata?.contextWindowMetadata;
-    if (cwm && typeof cwm.estimatedTokensUsed === 'number') {
-      const used = cwm.estimatedTokensUsed;
+    if (!cm) continue;
+
+    if (latestCwmIdx < 0) {
+      const cwm = cm?.chatStartMetadata?.contextWindowMetadata;
+      if (cwm && (typeof cwm.estimatedTokensUsed === 'number' || typeof cwm.maxContextTokens === 'number')) {
+        latestCwmIdx = i;
+        latestCwm = cwm;
+        latestCwmCm = cm;
+      }
+    }
+
+    if (latestUsageIdx < 0 && cm.usage) {
+      const inp = parseNum(cm.usage.inputTokens) ?? 0;
+      const cacheRead = parseNum(cm.usage.cacheReadTokens) ?? 0;
+      if (inp + cacheRead > 0) {
+        latestUsageIdx = i;
+        latestActualUsed = inp + cacheRead;
+        latestUsageCm = cm;
+      }
+    }
+
+    if (latestCwmIdx >= 0 && latestUsageIdx >= 0) break;
+  }
+
+  if (latestCwm || latestActualUsed !== null) {
+    const estUsed =
+      typeof latestCwm?.estimatedTokensUsed === 'number' && latestCwm.estimatedTokensUsed >= 0
+        ? latestCwm.estimatedTokensUsed
+        : null;
+    // Detect a just-compacted in-flight turn where usage hasn't returned yet
+    const justCompactedPendingUsage =
+      latestCwmIdx > latestUsageIdx &&
+      estUsed !== null &&
+      latestActualUsed !== null &&
+      estUsed < latestActualUsed * 0.65;
+
+    const useActual = latestActualUsed !== null && !justCompactedPendingUsage;
+    const used = useActual ? latestActualUsed : estUsed;
+    if (used !== null) {
+      const refCm = useActual ? (latestUsageCm || latestCwmCm) : (latestCwmCm || latestUsageCm);
       const compactionTokens =
-        typeof cwm.maxContextTokens === 'number' && cwm.maxContextTokens > 0
-          ? cwm.maxContextTokens
+        typeof latestCwm?.maxContextTokens === 'number' && latestCwm.maxContextTokens > 0
+          ? latestCwm.maxContextTokens
           : null;
       const rawCandidates = [
-        cm.responseModel,
-        String(cm.model || ''),
-        cm.usage?.model,
-        cm.modelDisplayName,
+        refCm?.responseModel,
+        String(refCm?.model || ''),
+        refCm?.usage?.model,
+        refCm?.modelDisplayName,
       ];
       const modelDisplay =
         formatModelName(
-          cm.modelDisplayName || cm.responseModel || String(cm.model || ''),
+          refCm?.modelDisplayName || refCm?.responseModel || String(refCm?.model || ''),
           catalog
         ) || latestModel;
       const maxTokens = resolveModelMaxTokens(
@@ -407,6 +451,8 @@ export async function collectChatMetrics(conversationId = null) {
 
       context = {
         usedTokens: used,
+        estimatedTokens: estUsed,
+        isEstimated: !useActual,
         maxTokens,
         compactionTokens,
         compactionPct,
@@ -416,7 +462,6 @@ export async function collectChatMetrics(conversationId = null) {
         usedPct,
         model: modelDisplay,
       };
-      break;
     }
   }
 
