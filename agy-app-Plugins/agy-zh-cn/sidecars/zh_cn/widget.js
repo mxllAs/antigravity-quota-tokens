@@ -1,4 +1,9 @@
-import { EXACT_ZH_MAP, PREFIX_RULES, PATTERN_RULES } from './dictionary.js';
+import {
+  AUTO_CATALOG_DENY,
+  EXACT_ZH_MAP,
+  PREFIX_RULES,
+  PATTERN_RULES,
+} from './dictionary.js';
 
 /**
  * Normalize whitespace inside dictionary lookup strings while preserving
@@ -72,14 +77,65 @@ function localizeDurationUnits(text) {
     .replace(/(\d+)\s*hours?,?\s*/gi, '$1 小时 ')
     .replace(/(\d+)\s*minutes?,?\s*/gi, '$1 分钟 ')
     .replace(/(\d+)\s*seconds?,?\s*/gi, '$1 秒 ')
+    .replace(/\b(\d+)d\b/g, '$1 天')
+    .replace(/\b(\d+)h\b/g, '$1 小时')
+    .replace(/\b(\d+)m\b/g, '$1 分钟')
+    .replace(/\b(\d+)s\b/g, '$1 秒')
     .replace(/\s+/g, ' ')
-    .replace(/\s+(?=后完全刷新)/g, ' ');
+    .replace(/\s+(?=后(?:完全)?刷新|后重置)/g, ' ');
+}
+
+/**
+ * Merge official /i18n/en.json & /i18n/zh-CN.json catalogs into a safe fallback map.
+ * Hand-crafted exactMap entries always take precedence; ambiguous/short/denied keys are skipped.
+ */
+function buildCatalogFallbackMap(enCatalog, zhCatalog, exactMap = EXACT_ZH_MAP, denyList = AUTO_CATALOG_DENY) {
+  const out = {};
+  if (!enCatalog || !zhCatalog || typeof enCatalog !== 'object' || typeof zhCatalog !== 'object') {
+    return out;
+  }
+  const deny = new Set(denyList || []);
+  const votes = new Map();
+
+  for (const [key, enEntry] of Object.entries(enCatalog)) {
+    const enMsg = normalizeLookupKey(enEntry && typeof enEntry.message === 'string' ? enEntry.message : '');
+    const zhEntry = zhCatalog[key];
+    const zhMsg = normalizeLookupKey(zhEntry && typeof zhEntry.message === 'string' ? zhEntry.message : '');
+    if (!enMsg || !zhMsg || enMsg === zhMsg) continue;
+    if (enMsg.length < 2) continue;
+    if (enMsg.includes('$') || enMsg.includes('{') || enMsg.includes('}')) continue;
+    if (zhMsg.includes('$') || zhMsg.includes('{') || zhMsg.includes('}')) continue;
+    if (!/[A-Za-z]{2,}/.test(enMsg)) continue;
+    if (deny.has(enMsg) || Object.prototype.hasOwnProperty.call(exactMap, enMsg)) continue;
+
+    let counter = votes.get(enMsg);
+    if (!counter) {
+      counter = new Map();
+      votes.set(enMsg, counter);
+    }
+    counter.set(zhMsg, (counter.get(zhMsg) || 0) + 1);
+  }
+
+  for (const [enMsg, counter] of votes.entries()) {
+    let bestZh = '';
+    let bestCount = -1;
+    for (const [zhMsg, count] of counter.entries()) {
+      if (count > bestCount) {
+        bestCount = count;
+        bestZh = zhMsg;
+      }
+    }
+    if (bestZh) out[enMsg] = bestZh;
+  }
+  return out;
 }
 
 /**
  * Build the self-contained browser DOM translator script injected via CDP.
  * Uses WeakMap to preserve original English strings for instant live toggling
  * and zero-residue teardown when disabled.
+ * Automatically merges Antigravity Desktop 2.42+ same-origin /i18n/{en,zh-CN}.json
+ * as a lower-priority fallback so newly added menus & settings stay localized across updates.
  * @returns {string}
  */
 function buildTranslatorWidgetScript() {
@@ -87,6 +143,7 @@ function buildTranslatorWidgetScript() {
     exactMap: EXACT_ZH_MAP,
     prefixRules: PREFIX_RULES,
     patternRules: PATTERN_RULES,
+    autoCatalogDeny: AUTO_CATALOG_DENY,
   });
 
   return `(() => {
@@ -100,6 +157,8 @@ function buildTranslatorWidgetScript() {
 
   const CONFIG = ${payload};
   const EXACT_MAP = CONFIG.exactMap;
+  const RUNTIME_CATALOG_MAP = Object.create(null);
+  const AUTO_DENY = new Set(CONFIG.autoCatalogDeny || []);
   const PREFIX_RULES = CONFIG.prefixRules;
   const PATTERN_RULES = CONFIG.patternRules.map((r) => ({
     regex: new RegExp(r.source, r.flags || ''),
@@ -154,7 +213,7 @@ function buildTranslatorWidgetScript() {
     return String(str || '').replace(/\\s+/g, ' ').trim();
   }
 
-  function lookupZh(raw) {
+  function lookupZh(raw, parentEl) {
     if (typeof raw !== 'string') return null;
     const trimmed = raw.trim();
     if (!trimmed) return null;
@@ -164,8 +223,17 @@ function buildTranslatorWidgetScript() {
     const core = normalizeCore(raw);
     if (!core) return null;
 
+    // Context-sensitive disambiguation: Settings section heading "System" vs Theme option "System"
+    if (core === 'System' && parentEl && parentEl.closest && parentEl.closest('h1, h2, h3, h4')) {
+      return lead + '系统' + trail;
+    }
+
     if (Object.prototype.hasOwnProperty.call(EXACT_MAP, core)) {
       return lead + EXACT_MAP[core] + trail;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(RUNTIME_CATALOG_MAP, core)) {
+      return lead + RUNTIME_CATALOG_MAP[core] + trail;
     }
 
     for (let i = 0; i < PREFIX_RULES.length; i += 1) {
@@ -175,7 +243,9 @@ function buildTranslatorWidgetScript() {
         const rest = core.slice(prefix.length);
         const mappedRest = Object.prototype.hasOwnProperty.call(EXACT_MAP, rest)
           ? EXACT_MAP[rest]
-          : rest;
+          : Object.prototype.hasOwnProperty.call(RUNTIME_CATALOG_MAP, rest)
+            ? RUNTIME_CATALOG_MAP[rest]
+            : rest;
         return lead + zhPrefix + mappedRest + trail;
       }
     }
@@ -190,14 +260,91 @@ function buildTranslatorWidgetScript() {
             .replace(/(\\d+)\\s*hours?,?\\s*/gi, '$1 小时 ')
             .replace(/(\\d+)\\s*minutes?,?\\s*/gi, '$1 分钟 ')
             .replace(/(\\d+)\\s*seconds?,?\\s*/gi, '$1 秒 ')
+            .replace(/\\b(\\d+)d\\b/g, '$1 天')
+            .replace(/\\b(\\d+)h\\b/g, '$1 小时')
+            .replace(/\\b(\\d+)m\\b/g, '$1 分钟')
+            .replace(/\\b(\\d+)s\\b/g, '$1 秒')
             .replace(/\\s+/g, ' ')
-            .replace(/\\s+(?=后完全刷新)/g, ' ');
+            .replace(/\\s+(?=后(?:完全)?刷新|后重置)/g, ' ');
         }
         return lead + out + trail;
       }
     }
 
     return null;
+  }
+
+  function resolveMainScriptVersionParam() {
+    try {
+      const scripts = document.scripts || [];
+      for (let i = scripts.length - 1; i >= 0; i -= 1) {
+        const src = scripts[i].getAttribute('src') || '';
+        if (src.includes('/main.js')) {
+          const u = new URL(src, window.location.href);
+          return u.searchParams.get('v') || '';
+        }
+      }
+    } catch {}
+    return '';
+  }
+
+  let catalogLoaded = false;
+  async function loadOfficialI18nCatalog() {
+    if (catalogLoaded || disposed || typeof fetch !== 'function') return;
+    catalogLoaded = true;
+    try {
+      const v = resolveMainScriptVersionParam();
+      const qs = v ? '?v=' + encodeURIComponent(v) : '';
+      const [enRes, zhRes] = await Promise.all([
+        fetch('/i18n/en.json' + qs, { credentials: 'same-origin' }),
+        fetch('/i18n/zh-CN.json' + qs, { credentials: 'same-origin' }),
+      ]);
+      if (!enRes.ok || !zhRes.ok) return;
+      const [enData, zhData] = await Promise.all([enRes.json(), zhRes.json()]);
+      if (!enData || !zhData || typeof enData !== 'object' || typeof zhData !== 'object') return;
+
+      const votes = new Map();
+      const keys = Object.keys(enData);
+      for (let i = 0; i < keys.length; i += 1) {
+        const k = keys[i];
+        const enRaw = enData[k] && typeof enData[k].message === 'string' ? enData[k].message : '';
+        const zhRaw = zhData[k] && typeof zhData[k].message === 'string' ? zhData[k].message : '';
+        const enMsg = normalizeCore(enRaw);
+        const zhMsg = normalizeCore(zhRaw);
+        if (!enMsg || !zhMsg || enMsg === zhMsg || enMsg.length < 2) continue;
+        if (enMsg.includes('$') || enMsg.includes('{') || enMsg.includes('}')) continue;
+        if (zhMsg.includes('$') || zhMsg.includes('{') || zhMsg.includes('}')) continue;
+        if (!/[A-Za-z]{2,}/.test(enMsg)) continue;
+        if (AUTO_DENY.has(enMsg) || Object.prototype.hasOwnProperty.call(EXACT_MAP, enMsg)) continue;
+
+        let counter = votes.get(enMsg);
+        if (!counter) {
+          counter = new Map();
+          votes.set(enMsg, counter);
+        }
+        counter.set(zhMsg, (counter.get(zhMsg) || 0) + 1);
+      }
+
+      let added = 0;
+      votes.forEach((counter, enMsg) => {
+        let bestZh = '';
+        let bestCount = -1;
+        counter.forEach((count, zhMsg) => {
+          if (count > bestCount) {
+            bestCount = count;
+            bestZh = zhMsg;
+          }
+        });
+        if (bestZh) {
+          RUNTIME_CATALOG_MAP[enMsg] = bestZh;
+          added += 1;
+        }
+      });
+
+      if (added > 0 && !disposed && currentLang === 'zh') {
+        schedulePass();
+      }
+    } catch {}
   }
 
   function isHardSkippedElement(el) {
@@ -251,7 +398,16 @@ function buildTranslatorWidgetScript() {
       return true;
     }
 
-    // 4. Fallback for top-left sidebar shell in Desktop 2.34
+    // 4. Non-chat management routes (/customizations, /sidecars, /feeds)
+    const pathname = (window.location && window.location.pathname) || '';
+    if (
+      /^\\/(?:customizations|sidecars|feeds)(?:\\/|$)/.test(pathname) &&
+      !el.closest('[data-message-id], [data-testid*="message" i], a[href*="/c/"]')
+    ) {
+      return true;
+    }
+
+    // 5. Fallback for top-left sidebar shell in Desktop 2.34+
     if (
       !el.closest('[data-message-id], [data-testid*="message" i], [data-testid*="chat" i], [data-testid*="composer" i], a[href*="/c/"]')
     ) {
@@ -295,7 +451,7 @@ function buildTranslatorWidgetScript() {
     }
 
     const sourceVal = origText.get(node) ?? currentVal;
-    const translated = lookupZh(sourceVal);
+    const translated = lookupZh(sourceVal, parent);
     if (!translated || translated === currentVal) return;
 
     if (isHardSkippedElement(parent) || !isWithinTranslatableZone(parent)) return;
@@ -356,7 +512,7 @@ function buildTranslatorWidgetScript() {
       if (!canTranslate) continue;
 
       const sourceVal = origMap.get(attr) ?? val;
-      const translated = lookupZh(sourceVal);
+      const translated = lookupZh(sourceVal, el);
       if (translated && translated !== val) {
         el.setAttribute(attr, translated);
         appliedMap.set(attr, translated);
@@ -372,7 +528,7 @@ function buildTranslatorWidgetScript() {
       if (
         dlg.querySelector('.agy-card') ||
         dlg.querySelector('#project4kMode') ||
-        /General|Appearance|Application|Notifications|Shortcuts|常规|外观|应用程序/.test(
+        /General|Appearance|Application|Notifications|Shortcuts|Preferences|Models & Usage|Agent Access|常规|外观|应用程序|偏好设置|模型与用量|智能体访问权限/.test(
           dlg.textContent || '',
         )
       ) {
@@ -606,11 +762,13 @@ function buildTranslatorWidgetScript() {
 
   window.__agyZhCnInstalled = true;
   applyPass();
+  void loadOfficialI18nCatalog();
 })();`;
 }
 
 export {
   normalizeLookupKey,
   translateText,
+  buildCatalogFallbackMap,
   buildTranslatorWidgetScript,
 };

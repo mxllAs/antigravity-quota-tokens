@@ -3,10 +3,8 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildTranslatorWidgetScript } from './widget.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATUS_DIR = path.join(os.tmpdir(), 'agy-zh-cn-sidecar');
 const STATUS_FILE = path.join(STATUS_DIR, 'status.json');
 const INSTANCES_FILE = path.join(STATUS_DIR, 'instances.json');
