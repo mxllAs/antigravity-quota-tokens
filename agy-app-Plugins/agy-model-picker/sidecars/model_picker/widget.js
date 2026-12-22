@@ -201,9 +201,29 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   function parseRgb(str) {
-    const nums = (String(str || '').match(/[\\d.]+/g) || []).map(Number);
+    const raw = String(str || '').trim();
+    if (!raw) return null;
+    if (raw.startsWith('#')) {
+      const hex = raw.slice(1);
+      if (hex.length === 3 || hex.length === 4) {
+        const r = parseInt(hex[0] + hex[0], 16) / 255;
+        const g = parseInt(hex[1] + hex[1], 16) / 255;
+        const b = parseInt(hex[2] + hex[2], 16) / 255;
+        const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1;
+        return [r, g, b, a];
+      }
+      if (hex.length === 6 || hex.length === 8) {
+        const r = parseInt(hex.slice(0, 2), 16) / 255;
+        const g = parseInt(hex.slice(2, 4), 16) / 255;
+        const b = parseInt(hex.slice(4, 6), 16) / 255;
+        const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+        return [r, g, b, a];
+      }
+      return null;
+    }
+    const nums = (raw.match(/[\\d.]+/g) || []).map(Number);
     if (nums.length < 3) return null;
-    const scale = String(str).startsWith('color(') ? 1 : 255;
+    const scale = raw.startsWith('color(') ? 1 : 255;
     return [nums[0] / scale, nums[1] / scale, nums[2] / scale, nums[3] ?? 1];
   }
 
@@ -548,15 +568,21 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         --ag-fg: #1f2328;
         --ag-muted: rgba(31, 35, 40, 0.56);
         --ag-card: #ffffff;
-        --ag-border: rgba(0, 0, 0, 0.09);
-        --ag-surface: rgba(0, 0, 0, 0.032);
-        --ag-surface-hover: rgba(0, 0, 0, 0.065);
+        --ag-border: rgba(15, 23, 42, 0.085);
+        --ag-surface: rgba(15, 23, 42, 0.028);
+        --ag-surface-hover: rgba(15, 23, 42, 0.055);
+        --ag-tile-bg: #ffffff;
+        --ag-tile-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
         --ag-slider: #f07a38;
         --ag-accent: #f07a38;
         --ag-accent-text: #d95f1e;
-        --ag-accent-soft: rgba(240, 122, 56, 0.11);
-        --ag-accent-border: rgba(240, 122, 56, 0.65);
-        --ag-font: system-ui, sans-serif;
+        --ag-accent-soft: rgba(240, 122, 56, 0.10);
+        --ag-accent-border: rgba(240, 122, 56, 0.58);
+        --ag-tray-bg: rgba(15, 23, 42, 0.025);
+        --ag-track-bg: rgba(15, 23, 42, 0.085);
+        --ag-track-inset: inset 0 1px 2px rgba(15, 23, 42, 0.09);
+        --ag-ghost-border: rgba(15, 23, 42, 0.06);
+        --ag-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         font-family: var(--ag-font);
         color: var(--ag-fg);
       }
@@ -564,99 +590,147 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       .panel {
         position: fixed;
         pointer-events: auto;
-        width: min(412px, calc(100vw - 16px));
+        width: min(416px, calc(100vw - 16px));
         background: var(--ag-card);
         color: var(--ag-fg);
         border: 1px solid var(--ag-border);
-        border-radius: 16px;
-        box-shadow: 0 18px 44px rgba(0, 0, 0, 0.16), 0 2px 10px rgba(0, 0, 0, 0.06);
-        padding: 13px 14px 12px;
+        border-radius: 18px;
+        box-shadow: 0 22px 52px rgba(15, 23, 42, 0.16), 0 4px 14px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+        padding: 14px 15px 12px;
         font-size: 12px;
         line-height: 1.35;
         user-select: none;
-        animation: agPopIn 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+        animation: agPopIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .panel.is-dark {
+        box-shadow: 0 24px 56px rgba(0, 0, 0, 0.52), 0 4px 14px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
       }
       @keyframes agPopIn {
-        from { opacity: 0; transform: translateY(6px) scale(0.98); }
+        from { opacity: 0; transform: translateY(6px) scale(0.985); }
         to { opacity: 1; transform: translateY(0) scale(1); }
       }
       .hdr {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
+        gap: 10px;
+        padding-bottom: 11px;
         margin-bottom: 10px;
+        border-bottom: 1px solid var(--ag-border);
       }
       .hdr-left {
         display: flex;
         align-items: center;
-        gap: 7px;
+        gap: 9px;
         min-width: 0;
       }
       .hdr-badge {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        min-width: 28px;
-        height: 28px;
-        padding: 0 6px;
-        border-radius: 8px;
+        min-width: 34px;
+        height: 34px;
+        padding: 0 7px;
+        border-radius: 10px;
         font-weight: 800;
-        font-size: 12px;
+        font-size: 13px;
+        letter-spacing: -0.02em;
         background: var(--ag-accent-soft);
         color: var(--ag-accent-text);
+        border: 1px solid var(--ag-accent-border);
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
         flex-shrink: 0;
+      }
+      .hdr-badge.is-max-tier {
+        background: linear-gradient(135deg, rgba(234, 88, 12, 0.14), rgba(225, 29, 72, 0.16), rgba(147, 51, 234, 0.18));
+        border-color: rgba(219, 39, 119, 0.42);
+        color: #be185d;
+      }
+      .panel.is-dark .hdr-badge.is-max-tier {
+        color: #f472b6;
       }
       .hdr-title-wrap {
         min-width: 0;
       }
       .hdr-title {
         font-weight: 700;
-        font-size: 13px;
+        font-size: 13.5px;
+        letter-spacing: -0.01em;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
       .hdr-sub {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 2px;
         font-size: 10.5px;
         color: var(--ag-muted);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        font-variant-numeric: tabular-nums;
       }
+      .q-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #10b981;
+        flex-shrink: 0;
+      }
+      .q-dot.low { background: #f59e0b; }
+      .q-dot.crit { background: #ef4444; }
+      .q-dot.zero { background: #94a3b8; }
       .hdr-actions {
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        gap: 4px;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 9px;
+        background: var(--ag-tray-bg);
+        border: 1px solid var(--ag-border);
         flex-shrink: 0;
       }
       .icon-btn {
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        height: 25px;
-        padding: 0 8px;
-        border-radius: 7px;
+        height: 23px;
+        padding: 0 7px;
+        border-radius: 6px;
         border: 1px solid transparent;
-        background: var(--ag-surface);
+        background: transparent;
         color: var(--ag-muted);
         font-family: inherit;
         font-size: 10.5px;
         font-weight: 600;
         cursor: pointer;
-        transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+        transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+      }
+      .icon-btn svg {
+        width: 11.5px;
+        height: 11.5px;
+        flex-shrink: 0;
       }
       .icon-btn:hover {
-        background: var(--ag-surface-hover);
+        background: var(--ag-tile-bg);
         color: var(--ag-fg);
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
       }
       .icon-btn.loading {
         opacity: 0.7;
         cursor: wait;
         pointer-events: none;
       }
+      .icon-btn.loading svg {
+        animation: agySpin 0.8s linear infinite;
+      }
+      @keyframes agySpin {
+        to { transform: rotate(360deg); }
+      }
       .icon-btn:disabled {
-        opacity: 0.42;
+        opacity: 0.4;
         cursor: not-allowed;
         pointer-events: none;
       }
@@ -714,43 +788,49 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         justify-content: space-between;
         font-size: 10px;
         font-weight: 600;
-        letter-spacing: 0.03em;
+        letter-spacing: 0.025em;
         color: var(--ag-muted);
-        margin: 4px 0 6px;
+        margin: 2px 1px 6px;
+      }
+      .sec-label-sub {
+        font-weight: 500;
+        opacity: 0.8;
       }
       .el-cards-grid {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 7px;
-        margin-bottom: 11px;
+        margin-bottom: 12px;
       }
       .el-card {
         position: relative;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        padding: 7px 9px 9px;
-        border-radius: 11px;
+        padding: 8px 9px 10px;
+        border-radius: 12px;
         border: 1px solid var(--ag-border);
-        background: var(--ag-surface);
+        background: var(--ag-tile-bg);
+        box-shadow: var(--ag-tile-shadow);
         cursor: pointer;
-        transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+        transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
         min-height: 76px;
         overflow: hidden;
       }
       .el-card:hover:not(.disabled) {
-        transform: translateY(-1px);
-        background: var(--ag-surface-hover);
-        border-color: var(--ag-muted);
+        transform: translateY(-2px);
+        border-color: var(--fam-accent, var(--ag-muted));
+        box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
       }
       .el-card.active {
-        background: var(--ag-accent-soft);
-        border-color: var(--ag-accent-border);
-        box-shadow: 0 0 0 1px var(--ag-accent-border);
+        background: var(--fam-soft, var(--ag-accent-soft));
+        border-color: var(--fam-accent, var(--ag-accent-border));
+        box-shadow: 0 0 0 1px var(--fam-accent, var(--ag-accent-border)), 0 4px 12px rgba(15, 23, 42, 0.07);
       }
       .el-card.disabled {
-        opacity: 0.44;
+        opacity: 0.42;
         border-style: dashed;
+        box-shadow: none;
         cursor: not-allowed;
       }
       .el-top {
@@ -769,19 +849,19 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         font-variant-numeric: tabular-nums;
       }
       .el-card.active .el-tag {
-        color: var(--ag-accent-text);
+        color: var(--fam-accent, var(--ag-accent-text));
         font-weight: 700;
       }
       .el-sym {
         font-size: 21px;
         font-weight: 800;
         line-height: 1.1;
-        letter-spacing: -0.02em;
+        letter-spacing: -0.025em;
         color: var(--ag-fg);
         margin: 3px 0 1px;
       }
       .el-card.active .el-sym {
-        color: var(--ag-accent-text);
+        color: var(--fam-accent, var(--ag-accent-text));
       }
       .el-name {
         font-size: 10px;
@@ -800,18 +880,18 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         left: 0;
         right: 0;
         bottom: 0;
-        height: 2px;
-        background: rgba(128, 128, 128, 0.12);
+        height: 2.5px;
+        background: rgba(128, 128, 128, 0.10);
       }
       .el-quota-fill {
         height: 100%;
-        background: var(--ag-muted);
-        opacity: 0.45;
+        background: var(--q-color, var(--ag-muted));
+        opacity: 0.65;
         transition: width 0.25s ease, background 0.15s ease;
       }
       .el-card.active .el-quota-fill,
       .pt-cell.live.active .el-quota-fill {
-        background: var(--ag-accent);
+        background: var(--fam-accent, var(--q-color, var(--ag-accent)));
         opacity: 1;
       }
 
@@ -819,8 +899,12 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       .pt-grid {
         display: grid;
         grid-template-columns: repeat(8, minmax(0, 1fr));
-        gap: 4px;
-        margin-bottom: 11px;
+        gap: 5px;
+        padding: 7px;
+        border-radius: 13px;
+        background: var(--ag-tray-bg);
+        border: 1px solid var(--ag-border);
+        margin-bottom: 12px;
       }
       .pt-banner {
         grid-row: 1;
@@ -829,8 +913,12 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         flex-direction: column;
         justify-content: center;
         padding: 4px 10px;
+        margin: 0 2px;
         border-radius: 9px;
-        background: var(--ag-surface);
+        background: var(--ag-tile-bg);
+        border: 1px solid var(--ag-border);
+        border-left: 3px solid var(--fam-accent, var(--ag-accent));
+        box-shadow: var(--ag-tile-shadow);
         min-width: 0;
       }
       .pt-banner-title {
@@ -851,8 +939,8 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       }
       .pt-cell {
         position: relative;
-        height: 46px;
-        border-radius: 8px;
+        height: 44px;
+        border-radius: 9px;
         border: 1px solid transparent;
         display: flex;
         flex-direction: column;
@@ -862,110 +950,141 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         overflow: hidden;
       }
       .pt-cell.ghost {
-        border-color: var(--ag-border);
-        opacity: 0.22;
+        border: 1px dashed var(--ag-ghost-border);
+        background: transparent;
+        opacity: 0.42;
         cursor: default;
+      }
+      .pt-cell.ghost .pt-z {
+        opacity: 0.42;
+      }
+      .pt-cell.ghost .pt-sym {
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--ag-muted);
+        opacity: 0.42;
       }
       .pt-cell.live {
         border-color: var(--ag-border);
-        background: var(--ag-surface);
+        background: var(--ag-tile-bg);
+        box-shadow: var(--ag-tile-shadow);
         cursor: pointer;
-        transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
+        transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
       }
       .pt-cell.live:hover:not(.disabled) {
-        transform: translateY(-1px);
-        border-color: var(--ag-muted);
-        background: var(--ag-surface-hover);
+        transform: translateY(-2px);
+        border-color: var(--fam-accent, var(--ag-muted));
+        box-shadow: 0 5px 12px rgba(15, 23, 42, 0.09);
       }
       .pt-cell.live.active {
-        background: var(--ag-accent-soft);
-        border-color: var(--ag-accent-border);
-        box-shadow: 0 0 0 1px var(--ag-accent-border);
+        background: var(--fam-soft, var(--ag-accent-soft));
+        border-color: var(--fam-accent, var(--ag-accent-border));
+        box-shadow: 0 0 0 1px var(--fam-accent, var(--ag-accent-border)), 0 4px 10px rgba(15, 23, 42, 0.08);
       }
       .pt-cell.live.disabled {
-        opacity: 0.42;
+        opacity: 0.38;
         border-style: dashed;
+        box-shadow: none;
         cursor: not-allowed;
       }
       .pt-z {
         position: absolute;
         top: 2px;
         left: 4px;
-        font-size: 8px;
+        font-size: 7.5px;
         font-weight: 600;
         color: var(--ag-muted);
         font-variant-numeric: tabular-nums;
+      }
+      .pt-fam-dot {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        width: 4.5px;
+        height: 4.5px;
+        border-radius: 50%;
+        background: var(--fam-accent, var(--ag-accent));
+        opacity: 0.72;
+      }
+      .pt-cell.live.active .pt-fam-dot {
+        opacity: 1;
       }
       .pt-sym {
         font-size: 14px;
         font-weight: 800;
         line-height: 1;
         margin-top: 4px;
+        letter-spacing: -0.02em;
         color: var(--ag-fg);
       }
       .pt-cell.live.active .pt-sym {
-        color: var(--ag-accent-text);
-      }
-      .pt-cell.ghost .pt-sym {
-        font-size: 11px;
-        font-weight: 600;
-        color: var(--ag-muted);
+        color: var(--fam-accent, var(--ag-accent-text));
       }
       .pt-sub {
         font-size: 8px;
+        font-weight: 600;
         color: var(--ag-muted);
         max-width: 100%;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
+        margin-top: 1px;
       }
       .pt-cell.live.active .pt-sub {
-        color: var(--ag-accent-text);
-        font-weight: 600;
+        color: var(--fam-accent, var(--ag-accent-text));
+        font-weight: 700;
       }
 
       /* Companion non-element models inside unified soft tray */
       .comp-tray {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 3px;
-        padding: 4px;
-        border-radius: 11px;
+        gap: 5px;
+        padding: 5px;
+        border-radius: 12px;
         border: 1px solid var(--ag-border);
-        background: var(--ag-surface);
-        margin-bottom: 8px;
+        background: var(--ag-tray-bg);
+        margin-bottom: 10px;
       }
       .comp-btn {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 6px;
-        padding: 6px 8px;
+        padding: 7px 9px;
         border-radius: 8px;
-        border: 1px solid transparent;
-        background: transparent;
+        border: 1px solid var(--ag-border);
+        background: var(--ag-tile-bg);
+        box-shadow: var(--ag-tile-shadow);
         color: var(--ag-fg);
         font-family: inherit;
         font-size: 11px;
-        font-weight: 500;
+        font-weight: 600;
         cursor: pointer;
         text-align: left;
-        transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+        transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.12s ease;
         min-width: 0;
       }
       .comp-btn:hover:not(.disabled) {
-        background: var(--ag-surface-hover);
+        border-color: var(--ag-muted);
+        transform: translateY(-1px);
       }
       .comp-btn.active {
         background: var(--ag-accent-soft);
         border-color: var(--ag-accent-border);
+        box-shadow: 0 0 0 1px var(--ag-accent-border);
         color: var(--ag-accent-text);
-        font-weight: 600;
+      }
+      .comp-btn.is-zero:not(.active) {
+        opacity: 0.62;
+        border-style: dashed;
+        box-shadow: none;
       }
       .comp-btn.disabled {
-        opacity: 0.45;
+        opacity: 0.42;
         cursor: not-allowed;
+        box-shadow: none;
       }
       .comp-name {
         overflow: hidden;
@@ -974,14 +1093,25 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       }
       .comp-meta {
         font-size: 10px;
-        font-weight: 500;
+        font-weight: 700;
         color: var(--ag-muted);
+        background: var(--ag-surface);
+        padding: 1px 6px;
+        border-radius: 999px;
         flex-shrink: 0;
         font-variant-numeric: tabular-nums;
       }
+      .comp-meta.ok { color: #059669; background: rgba(16, 185, 129, 0.11); }
+      .comp-meta.low { color: #d97706; background: rgba(245, 158, 11, 0.13); }
+      .comp-meta.crit { color: #dc2626; background: rgba(239, 68, 68, 0.12); }
+      .comp-meta.zero { color: #64748b; background: rgba(100, 116, 139, 0.12); }
+      .panel.is-dark .comp-meta.ok { color: #34d399; }
+      .panel.is-dark .comp-meta.low { color: #fbbf24; }
+      .panel.is-dark .comp-meta.crit { color: #f87171; }
+      .panel.is-dark .comp-meta.zero { color: #94a3b8; }
       .comp-btn.active .comp-meta {
         color: var(--ag-accent-text);
-        font-weight: 600;
+        background: rgba(240, 122, 56, 0.15);
       }
       .comp-btn.comp-btn-full {
         grid-column: 1 / -1;
@@ -992,9 +1122,25 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         gap: 6px;
         min-width: 0;
       }
+      .comp-orch-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background: linear-gradient(135deg, rgba(99, 102, 241, 0.16), rgba(14, 165, 233, 0.16));
+        color: #6366f1;
+        font-size: 9px;
+        font-weight: 800;
+        flex-shrink: 0;
+      }
+      .panel.is-dark .comp-orch-icon {
+        color: #818cf8;
+      }
       .comp-subpill {
         font-size: 9.5px;
-        font-weight: 500;
+        font-weight: 600;
         padding: 1px 6px;
         border-radius: 999px;
         background: var(--ag-surface-hover);
@@ -1005,7 +1151,7 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         max-width: 175px;
       }
       .comp-btn.active .comp-subpill {
-        background: rgba(240, 122, 56, 0.14);
+        background: rgba(240, 122, 56, 0.16);
         color: var(--ag-accent-text);
       }
 
@@ -1097,7 +1243,7 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       }
       .slider-box {
         border-top: 1px solid var(--ag-border);
-        padding-top: 9px;
+        padding-top: 10px;
       }
       .slider-hdr {
         display: flex;
@@ -1111,27 +1257,57 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         color: var(--ag-fg);
       }
       .slider-val {
-        font-size: 11px;
+        font-size: 10px;
         font-weight: 700;
-        color: var(--ag-slider);
+        padding: 2px 7px;
+        border-radius: 999px;
+        border: 1px solid transparent;
+        color: var(--ag-accent-text);
+        background: var(--ag-accent-soft);
+        transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
       }
+      .slider-val.is-calm {
+        color: #059669;
+        background: rgba(16, 185, 129, 0.11);
+        border-color: rgba(16, 185, 129, 0.25);
+      }
+      .panel.is-dark .slider-val.is-calm { color: #34d399; }
+      .slider-val.is-warn {
+        color: #d97706;
+        background: rgba(245, 158, 11, 0.12);
+        border-color: rgba(245, 158, 11, 0.28);
+      }
+      .panel.is-dark .slider-val.is-warn { color: #fbbf24; }
+      .slider-val.is-max {
+        color: #be185d;
+        background: linear-gradient(90deg, rgba(234, 88, 12, 0.12), rgba(225, 29, 72, 0.14), rgba(147, 51, 234, 0.16));
+        border-color: rgba(219, 39, 119, 0.36);
+      }
+      .panel.is-dark .slider-val.is-max { color: #f472b6; }
       .slider-track-wrap {
-        --sl-r: 16px;
-        --sl-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
         position: relative;
-        height: 40px;
+        height: 32px;
         display: flex;
         align-items: center;
-        cursor: pointer;
+        cursor: grab;
         touch-action: none;
+        user-select: none;
         outline: none;
+        will-change: transform;
+      }
+      .slider-track-wrap.dragging {
+        cursor: grabbing;
+      }
+      .slider-track-wrap:focus-visible .slider-track {
+        box-shadow: var(--ag-track-inset), 0 0 0 2px rgba(99, 102, 241, 0.45);
       }
       .slider-track {
         position: relative;
         width: 100%;
         height: 32px;
         border-radius: 999px;
-        background: var(--ag-surface-hover);
+        background: var(--ag-track-bg);
+        box-shadow: var(--ag-track-inset);
         overflow: hidden;
       }
       .slider-fill {
@@ -1139,83 +1315,114 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         left: 0;
         top: 0;
         bottom: 0;
+        width: 32px;
         border-radius: 999px;
-        background: #f07a38;
-        transition: width 0.42s var(--sl-spring);
+        overflow: hidden;
+        will-change: width;
       }
-      .slider-dots {
+      .slider-fill-layer {
         position: absolute;
         inset: 0;
-      }
-      .slider-dot {
-        position: absolute;
-        top: 50%;
-        width: 4.5px;
-        height: 4.5px;
-        border-radius: 50%;
-        transform: translate(-50%, -50%);
-        background: var(--ag-muted);
-        opacity: 0.42;
+        border-radius: 999px;
         pointer-events: none;
-        z-index: 1;
-        transition: background 0.2s ease, opacity 0.2s ease;
       }
-      .slider-dot.filled {
-        background: rgba(255, 255, 255, 0.58);
+      .slider-fill-calm {
+        background: linear-gradient(90deg, #10b981 0%, #06b6d4 100%);
         opacity: 1;
+      }
+      .slider-fill-warn {
+        background: linear-gradient(90deg, #f59e0b 0%, #f97316 100%);
+        opacity: 0;
+      }
+      .slider-fill-max {
+        background: linear-gradient(90deg, #ea580c 0%, #e11d48 44%, #9333ea 82%, #6d28d9 100%);
+        opacity: 0;
+      }
+      .slider-stardust {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        border-radius: 999px;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .slider-star-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
       }
       .slider-thumb {
         position: absolute;
-        top: 50%;
-        width: 28px;
-        height: 28px;
-        margin-top: -14px;
-        margin-left: -14px;
-        border-radius: 50%;
-        background: #ffffff;
-        box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.14);
-        transition: left 0.42s var(--sl-spring), transform 0.28s var(--sl-spring);
+        top: 3px;
+        left: 0;
+        width: 26px;
+        height: 26px;
         pointer-events: none;
-        z-index: 2;
+        z-index: 3;
+        will-change: transform;
       }
-      .slider-track-wrap:hover .slider-thumb {
-        transform: scale(1.03);
+      .slider-thumb-core {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #ffffff 0%, #f8fafc 70%, #e2e8f0 100%);
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(15, 23, 42, 0.06), inset 0 1px 1px rgba(255, 255, 255, 0.95);
+        transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
       }
-      .slider-track-wrap.dragging .slider-fill,
-      .slider-track-wrap.dragging .slider-thumb {
-        transition: none;
+      .slider-track-wrap:hover .slider-thumb-core {
+        transform: scale(1.04);
       }
-      .slider-track-wrap.dragging .slider-thumb {
-        transform: scale(0.95);
+      .slider-track-wrap.dragging .slider-thumb-core {
+        transform: scale(1.08);
+        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.34), 0 0 0 1px rgba(15, 23, 42, 0.08), inset 0 1px 1px rgba(255, 255, 255, 0.95);
+      }
+      .slider-track-wrap.is-max .slider-thumb-core {
+        box-shadow: 0 2px 8px rgba(225, 29, 72, 0.35), 0 0 11px rgba(147, 51, 234, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.92), inset 0 1px 1px rgba(255, 255, 255, 0.95);
       }
       .slider-stops {
         position: relative;
-        height: 20px;
-        margin-top: 4px;
+        height: 22px;
+        margin-top: 6px;
       }
       .stop-btn {
         position: absolute;
         top: 0;
-        border: none;
+        border: 1px solid transparent;
         background: transparent;
         color: var(--ag-muted);
         font-family: inherit;
         font-size: 10.5px;
         font-weight: 600;
         cursor: pointer;
-        padding: 2px 4px;
-        border-radius: 4px;
+        padding: 2px 8px;
+        border-radius: 999px;
         white-space: nowrap;
-        transition: color 0.12s ease, background 0.12s ease;
+        transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
       }
       .stop-btn:hover:not(:disabled) {
         color: var(--ag-fg);
-        background: var(--ag-surface);
+        background: var(--ag-surface-hover);
       }
       .stop-btn.active {
-        color: var(--ag-slider);
+        color: #d97706;
+        background: rgba(245, 158, 11, 0.11);
+        border-color: rgba(245, 158, 11, 0.28);
         font-weight: 700;
       }
+      .panel.is-dark .stop-btn.active { color: #fbbf24; }
+      .stop-btn.active.is-calm {
+        color: #059669;
+        background: rgba(16, 185, 129, 0.11);
+        border-color: rgba(16, 185, 129, 0.28);
+      }
+      .panel.is-dark .stop-btn.active.is-calm { color: #34d399; }
+      .stop-btn.active.is-max {
+        color: #be185d;
+        background: linear-gradient(90deg, rgba(234, 88, 12, 0.12), rgba(225, 29, 72, 0.14), rgba(147, 51, 234, 0.16));
+        border-color: rgba(219, 39, 119, 0.36);
+      }
+      .panel.is-dark .stop-btn.active.is-max { color: #f472b6; }
       .stop-btn:disabled {
         opacity: 0.4;
         cursor: not-allowed;
@@ -1224,16 +1431,19 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         font-size: 11px;
         color: var(--ag-muted);
         background: var(--ag-surface);
-        border-radius: 8px;
-        padding: 7px 10px;
+        border: 1px solid var(--ag-border);
+        border-radius: 9px;
+        padding: 8px 10px;
         text-align: center;
       }
       .ftr-tip {
-        margin-top: 8px;
+        margin-top: 9px;
+        padding-top: 7px;
+        border-top: 1px dashed var(--ag-border);
         font-size: 9.5px;
         color: var(--ag-muted);
         text-align: center;
-        opacity: 0.8;
+        opacity: 0.78;
       }
     </style>
     <div class="panel" role="dialog" aria-label="Periodic Model Picker"></div>
@@ -1252,15 +1462,167 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
 
   function applyTheme() {
     const t = readHostTheme();
+    panel.classList.toggle('is-dark', !t.isLight);
     overlayHost.style.setProperty('--ag-fg', t.fg);
     overlayHost.style.setProperty('--ag-muted', t.muted);
     overlayHost.style.setProperty('--ag-card', t.cardBg);
-    overlayHost.style.setProperty('--ag-border', t.border);
-    overlayHost.style.setProperty('--ag-surface', t.surface);
-    overlayHost.style.setProperty('--ag-surface-hover', t.surfaceHover);
+    overlayHost.style.setProperty('--ag-border', t.isLight ? 'rgba(15, 23, 42, 0.09)' : 'rgba(255, 255, 255, 0.10)');
+    overlayHost.style.setProperty('--ag-surface', t.isLight ? 'rgba(15, 23, 42, 0.03)' : 'rgba(255, 255, 255, 0.045)');
+    overlayHost.style.setProperty('--ag-surface-hover', t.isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.09)');
+    overlayHost.style.setProperty('--ag-tile-bg', t.isLight ? '#ffffff' : 'rgba(255, 255, 255, 0.045)');
+    overlayHost.style.setProperty('--ag-tile-shadow', t.isLight ? '0 1px 2px rgba(15, 23, 42, 0.05)' : '0 1px 2px rgba(0, 0, 0, 0.25)');
+    overlayHost.style.setProperty('--ag-tray-bg', t.isLight ? 'rgba(15, 23, 42, 0.028)' : 'rgba(0, 0, 0, 0.24)');
+    overlayHost.style.setProperty('--ag-track-bg', t.isLight ? '#e5e7eb' : 'rgba(255, 255, 255, 0.09)');
+    overlayHost.style.setProperty('--ag-track-inset', t.isLight ? 'inset 0 1px 2px rgba(15, 23, 42, 0.09)' : 'inset 0 1px 3px rgba(0, 0, 0, 0.38)');
+    overlayHost.style.setProperty('--ag-ghost-border', t.isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.07)');
     overlayHost.style.setProperty('--ag-font', t.font);
     overlayHost.style.setProperty('--ag-accent-text', t.isLight ? '#d95f1e' : '#fb923c');
-    overlayHost.style.setProperty('--ag-accent-soft', t.isLight ? 'rgba(240, 122, 56, 0.11)' : 'rgba(240, 122, 56, 0.16)');
+    overlayHost.style.setProperty('--ag-accent-soft', t.isLight ? 'rgba(240, 122, 56, 0.10)' : 'rgba(240, 122, 56, 0.16)');
+  }
+
+  // Elliptical clockwise galaxy starfield for peak reasoning tier (e.g. High on Argon, XHigh on Neon/Helium)
+  const MP_STAR_COUNT = 28;
+  const mpStarState = {
+    rafId: 0,
+    active: false,
+    lastTs: 0,
+    time: 0,
+    canvas: null,
+    fill: null,
+    stars: Array.from({ length: MP_STAR_COUNT }, (_, i) => {
+      const s1 = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
+      const r1 = s1 - Math.floor(s1);
+      const s2 = Math.sin(i * 39.3468 + 11.135) * 24634.6345;
+      const r2 = s2 - Math.floor(s2);
+      const s3 = Math.sin(i * 93.9898 + 41.732) * 19283.4712;
+      const r3 = s3 - Math.floor(s3);
+      const isOuter = i % 3 !== 0;
+      return {
+        theta: (i / MP_STAR_COUNT) * Math.PI * 2 + (r1 - 0.5) * 0.28,
+        speed: (isOuter ? 0.34 : 0.24) + r2 * 0.14,
+        rxScale: 0.90 + r3 * 0.10,
+        ryScale: isOuter ? (0.72 + r2 * 0.26) : (0.36 + r1 * 0.32),
+        yJitter: (r2 - 0.5) * 2.2,
+        radius: 0.55 + r1 * r3 * 1.15,
+        baseAlpha: isOuter ? (0.60 + r3 * 0.34) : (0.44 + r2 * 0.34),
+        twinkleSpeed: 1.4 + r2 * 2.4,
+        twinklePhase: r1 * Math.PI * 2,
+      };
+    }),
+  };
+
+  function drawMpStarfield(tSec) {
+    const canvas = mpStarState.canvas;
+    const fill = mpStarState.fill;
+    if (!canvas || !fill || !canvas.isConnected) return;
+    const w = fill.clientWidth || 0;
+    const h = fill.clientHeight || 32;
+    if (w <= 4 || h <= 4) return;
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    const tw = Math.round(w * dpr);
+    const th = Math.round(h * dpr);
+    if (canvas.width !== tw || canvas.height !== th) {
+      canvas.width = tw;
+      canvas.height = th;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const cx = w * 0.46;
+    const cy = h * 0.5;
+    const baseRx = Math.max(8, (w - 28) * 0.48);
+    const baseRy = h * 0.34;
+    for (let i = 0; i < mpStarState.stars.length; i++) {
+      const s = mpStarState.stars[i];
+      const ang = s.theta + tSec * s.speed;
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const x = cx + cosA * baseRx * s.rxScale;
+      const y = cy + sinA * baseRy * s.ryScale + s.yJitter;
+      if (x < -2 || x > w + 2 || y < -2 || y > h + 2) continue;
+      const depth = 0.78 + 0.22 * ((sinA + 1) * 0.5);
+      const twinkle = 0.76 + 0.24 * Math.sin(tSec * s.twinkleSpeed + s.twinklePhase);
+      const alpha = Math.min(1, s.baseAlpha * depth * twinkle);
+      const r = s.radius * (0.9 + 0.14 * depth);
+      ctx.fillStyle = 'rgba(255, 255, 255, ' + alpha.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      if (s.radius > 1.05 && alpha > 0.7) {
+        ctx.fillStyle = 'rgba(255, 255, 255, ' + (alpha * 0.26).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(x, y, r + 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function stepMpStarfield(ts) {
+    if (!mpStarState.active || !mpStarState.canvas || !mpStarState.canvas.isConnected) {
+      mpStarState.rafId = 0;
+      mpStarState.lastTs = 0;
+      return;
+    }
+    const dt = mpStarState.lastTs
+      ? Math.min(0.05, Math.max(0.001, (ts - mpStarState.lastTs) / 1000))
+      : 0.016;
+    mpStarState.lastTs = ts;
+    mpStarState.time += dt;
+    drawMpStarfield(mpStarState.time);
+    mpStarState.rafId = requestAnimationFrame(stepMpStarfield);
+  }
+
+  function setMpStarfieldActive(shouldRun, canvas, fill) {
+    if (canvas) mpStarState.canvas = canvas;
+    if (fill) mpStarState.fill = fill;
+    const prefersReduced =
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (shouldRun && mpStarState.canvas && mpStarState.fill) {
+      drawMpStarfield(mpStarState.time);
+      if (prefersReduced) return;
+      if (!mpStarState.active) {
+        mpStarState.active = true;
+        mpStarState.lastTs = 0;
+        if (!mpStarState.rafId) {
+          mpStarState.rafId = requestAnimationFrame(stepMpStarfield);
+        }
+      }
+    } else {
+      mpStarState.active = false;
+      if (mpStarState.rafId) {
+        cancelAnimationFrame(mpStarState.rafId);
+        mpStarState.rafId = 0;
+      }
+      mpStarState.lastTs = 0;
+    }
+  }
+
+  let mpSpringRaf = 0;
+  function stopMpEffects() {
+    setMpStarfieldActive(false);
+    mpStarState.canvas = null;
+    mpStarState.fill = null;
+    if (mpSpringRaf) {
+      cancelAnimationFrame(mpSpringRaf);
+      mpSpringRaf = 0;
+    }
+  }
+
+  function quotaTone(pct) {
+    if (pct == null) return { cls: '', color: 'var(--ag-muted)' };
+    if (pct <= 0) return { cls: 'zero', color: '#94a3b8' };
+    if (pct <= 10) return { cls: 'crit', color: '#ef4444' };
+    if (pct <= 30) return { cls: 'low', color: '#f59e0b' };
+    return { cls: 'ok', color: '#10b981' };
+  }
+
+  function familyStyleAttr(family) {
+    const fam = FAMILY_COLORS[family];
+    if (!fam) return '';
+    return '--fam-accent:' + fam.accent + ';--fam-soft:' + fam.soft + ';';
   }
 
   function positionPanel() {
@@ -1338,6 +1700,7 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
 
   function closePicker() {
     stopAutoRefresh();
+    stopMpEffects();
     detachBtnObserver();
     if (overlayHost.style.display === 'none') return;
     overlayHost.style.display = 'none';
@@ -1502,12 +1865,20 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
     const sliderSelectedVal = activeEntry?.isUnifiedOrchestrator ? activeEntry.activePlannerOpt?.value : effectiveSelected?.value;
     const activeElMeta = activeEntry?.element;
 
-    const quotaPct = activeEntry?.quotaFraction != null ? Math.round(activeEntry.quotaFraction * 100) + '%' : '—';
+    const activeQuotaNum = activeEntry?.quotaFraction != null ? Math.round(activeEntry.quotaFraction * 100) : null;
+    const quotaPct = activeQuotaNum != null ? activeQuotaNum + '%' : '—';
+    const qTone = quotaTone(activeQuotaNum);
     const resetText = formatResetTime(activeEntry?.resetTimeSeconds);
     const subLine = [
       quotaPct !== '—' ? ('配额 ' + quotaPct) : '',
       resetText,
     ].filter(Boolean).join(' · ') || (activeTier ? ('强度 ' + activeTier) : '标准模式');
+
+    const isMaxTierSelected = Boolean(
+      activeEntry &&
+      activeEntry.tiers.length > 1 &&
+      activeEntry.tiers[activeEntry.tiers.length - 1]?.tier === activeTier
+    );
 
     const hdrTitle = activeEntry?.isUnifiedOrchestrator && activeEntry.activePlannerEntry
       ? ('Orchestrator · ' + activeEntry.activePlannerEntry.shortName)
@@ -1519,27 +1890,30 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
 
     const compHtml = companions.map((entry) => {
       const isActive = entry.baseName === activeBaseName;
-      const pct = entry.quotaFraction != null ? Math.round(entry.quotaFraction * 100) + '%' : '';
+      const pctNum = entry.quotaFraction != null ? Math.round(entry.quotaFraction * 100) : null;
+      const pct = pctNum != null ? pctNum + '%' : '';
+      const tone = quotaTone(pctNum);
       if (entry.isUnifiedOrchestrator) {
         const pShort = entry.activePlannerEntry?.shortName || '';
         const pTier = entry.activePlannerTier || '';
         const pillText = [pShort, pTier].filter(Boolean).join(' · ');
         return \`
-          <button type="button" class="comp-btn comp-btn-full \${isActive ? 'active' : ''} \${entry.allDisabled ? 'disabled' : ''}" data-base="Orchestrator">
+          <button type="button" class="comp-btn comp-btn-full \${isActive ? 'active' : ''} \${pctNum === 0 ? 'is-zero' : ''} \${entry.allDisabled ? 'disabled' : ''}" data-base="Orchestrator">
             <span class="comp-left">
+              <span class="comp-orch-icon">OR</span>
               <span class="comp-name">Orchestrator</span>
               \${pillText ? \`<span class="comp-subpill">\${esc(pillText)}</span>\` : ''}
             </span>
-            <span class="comp-meta">\${esc(pct || 'Agent')}</span>
+            <span class="comp-meta \${tone.cls}">\${esc(pct || 'Agent')}</span>
           </button>
         \`;
       }
       const shortName = entry.baseName.replace(/^GPT-OSS 120B$/i, 'GPT-OSS 120B');
       const fallbackBadge = entry.baseName.startsWith('Orchestrator') ? 'Agent' : (entry.tiers.length > 1 ? entry.tiers.length + '档' : '固定');
       return \`
-        <button type="button" class="comp-btn \${isActive ? 'active' : ''} \${entry.allDisabled ? 'disabled' : ''}" data-base="\${esc(entry.baseName)}">
+        <button type="button" class="comp-btn \${isActive ? 'active' : ''} \${pctNum === 0 ? 'is-zero' : ''} \${entry.allDisabled ? 'disabled' : ''}" data-base="\${esc(entry.baseName)}">
           <span class="comp-name">\${esc(shortName)}</span>
-          <span class="comp-meta">\${esc(pct || fallbackBadge)}</span>
+          <span class="comp-meta \${tone.cls}">\${esc(pct || fallbackBadge)}</span>
         </button>
       \`;
     }).join('');
@@ -1549,24 +1923,34 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
     const sliderHtml = renderSliderSection(activeEntry, activeTier, sliderSelectedVal);
     const readOnly = isPickerReadOnly(activeBtn, ctx);
     panel.classList.toggle('readonly', readOnly);
+    const hdrFamStyle = activeElMeta ? familyStyleAttr(activeElMeta.family) : '';
 
+    const icGrid = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+    const icRefresh = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
+    const icMenu = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+
+    stopMpEffects();
     panel.innerHTML = \`
       <div class="hdr">
         <div class="hdr-left">
-          <div class="hdr-badge">
+          <div class="hdr-badge \${isMaxTierSelected ? 'is-max-tier' : ''}" style="\${hdrFamStyle}">
             \${esc(activeElMeta ? activeElMeta.symbol : (activeBaseName.startsWith('Orchestrator') ? 'OR' : 'AI'))}
           </div>
           <div class="hdr-title-wrap">
             <div class="hdr-title">\${esc(hdrTitle)}</div>
-            <div class="hdr-sub">\${esc(subLine)}</div>
+            <div class="hdr-sub"><span class="q-dot \${qTone.cls}"></span><span>\${esc(subLine)}</span></div>
           </div>
         </div>
         <div class="hdr-actions">
           <button type="button" class="icon-btn" data-act="toggle-view" title="切换 元素卡片 / 周期表视图">
-            \${viewMode === 'pt' ? '卡片' : '周期表'}
+            \${icGrid}<span>\${viewMode === 'pt' ? '卡片' : '周期表'}</span>
           </button>
-          <button type="button" class="icon-btn" data-act="refresh" title="刷新配额与模型列表">刷新</button>
-          <button type="button" class="icon-btn" data-act="native" \${readOnly ? 'disabled title="Agent 运行中暂不可打开原生菜单"' : 'title="打开 Antigravity 原生菜单 (含 View Usage)"'}>原生</button>
+          <button type="button" class="icon-btn" data-act="refresh" title="刷新配额与模型列表">
+            \${icRefresh}<span>刷新</span>
+          </button>
+          <button type="button" class="icon-btn" data-act="native" \${readOnly ? 'disabled title="Agent 运行中暂不可打开原生菜单"' : 'title="打开 Antigravity 原生菜单 (含 View Usage)"'}>
+            \${icMenu}<span>原生</span>
+          </button>
         </div>
       </div>
 
@@ -1574,14 +1958,14 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
 
       <div class="sec-label">
         <span>Gemini 4 元素</span>
-        <span>\${viewMode === 'pt' ? 'Periods 1–3' : '按原子序数'}</span>
+        <span class="sec-label-sub">\${viewMode === 'pt' ? 'Periods 1–3' : '按原子序数'}</span>
       </div>
       \${elementGridHtml}
 
       \${companions.length ? \`
         <div class="sec-label">
           <span>其他模型</span>
-          <span>剩余配额</span>
+          <span class="sec-label-sub">剩余配额</span>
         </div>
         <div class="comp-tray">\${compHtml}</div>
       \` : ''}
@@ -1589,7 +1973,7 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       \${activeDesc && viewMode !== 'pt' ? \`<div class="info-strip">\${esc(activeDesc)}</div>\` : ''}
       \${orchPlannersHtml}
       \${sliderHtml}
-      <div class="ftr-tip">\${readOnly ? '运行中仅支持查看与刷新配额 · 完成后自动恢复切换' : '双击模型直接关闭 · 右键或 Shift+点击按钮打开原生菜单'}</div>
+      <div class="ftr-tip">\${readOnly ? '运行中仅支持查看与刷新配额 · 完成后自动恢复切换' : '双击模型直接关闭 · 右键或 Shift+点击打开原生菜单'}</div>
     \`;
 
     wirePanelEvents(ctx, byBase, activeEntry, activeTier, effectiveSelected, sliderSelectedVal, readOnly);
@@ -1628,10 +2012,12 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       const el = entry.element;
       const isActive = entry.baseName === activeBaseName;
       const pct = entry.quotaFraction != null ? Math.round(entry.quotaFraction * 100) : null;
+      const tone = quotaTone(pct);
       const tag = entry.allDisabled ? 'Ultra' : (pct !== null ? (pct + '%') : ('P' + el.period));
+      const famStyle = familyStyleAttr(el.family) + '--q-color:' + tone.color + ';';
       return \`
         <div class="el-card \${isActive ? 'active' : ''} \${entry.allDisabled ? 'disabled' : ''}"
-             data-base="\${esc(entry.baseName)}">
+             data-base="\${esc(entry.baseName)}" style="\${famStyle}">
           <div class="el-top">
             <span>\${String(el.z).padStart(2, '0')}</span>
             <span class="el-tag">\${esc(tag)}</span>
@@ -1656,8 +2042,9 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
 
     const bannerTitle = formatBannerTitle(activeEntry);
     const bannerDesc = hoveredNote || localizeDescription(activeEntry) || '点击高亮元素切换模型';
+    const bannerFamStyle = activeEntry?.element ? familyStyleAttr(activeEntry.element.family) : '';
     const bannerHtml = \`
-      <div class="pt-banner">
+      <div class="pt-banner" style="\${bannerFamStyle}">
         <div class="pt-banner-title">\${esc(bannerTitle)}</div>
         <div class="pt-banner-desc">\${esc(bannerDesc)}</div>
       </div>
@@ -1676,12 +2063,15 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       }
       const isActive = entry.baseName === activeBaseName;
       const pct = entry.quotaFraction != null ? Math.round(entry.quotaFraction * 100) : null;
+      const tone = quotaTone(pct);
       const subText = entry.allDisabled ? 'Ultra' : (pct !== null ? pct + '%' : slot.name);
+      const famStyle = familyStyleAttr(slot.family) + '--q-color:' + tone.color + ';';
       return \`
         <div class="pt-cell live \${isActive ? 'active' : ''} \${entry.allDisabled ? 'disabled' : ''}"
              data-base="\${esc(entry.baseName)}"
-             style="\${posStyle}">
+             style="\${posStyle + famStyle}">
           <span class="pt-z">\${slot.z}</span>
+          <span class="pt-fam-dot"></span>
           <span class="pt-sym">\${esc(slot.symbol)}</span>
           <span class="pt-sub">\${esc(subText)}</span>
           <div class="el-quota-bar">
@@ -1703,6 +2093,16 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
     return 'calc(32px + (100% - 32px) * ' + ratio + ')';
   }
 
+  function tierBadgeMeta(tiers, idx) {
+    const tName = tiers[idx]?.tier || '';
+    const isMax = tiers.length > 1 && idx === tiers.length - 1;
+    const zh = TIER_META[tName]?.zh || '';
+    const text = zh ? (tName + ' · ' + zh) : tName;
+    if (isMax) return { text, cls: 'is-max' };
+    if (idx === 0) return { text, cls: 'is-calm' };
+    return { text, cls: 'is-warn' };
+  }
+
   function renderSliderSection(activeEntry, activeTier, selectedValue) {
     if (!activeEntry || activeEntry.tiers.length <= 1) {
       const note = activeEntry?.options[0]?.opt?.label || '固定推理强度';
@@ -1710,7 +2110,7 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         <div class="slider-box">
           <div class="slider-hdr">
             <span class="slider-label">推理强度</span>
-            <span class="slider-val" style="color:var(--ag-muted);">固定配置</span>
+            <span class="slider-val" style="color:var(--ag-muted);background:var(--ag-surface);border-color:var(--ag-border);">固定配置</span>
           </div>
           <div class="slider-fixed">\${esc(note)}（该模型无多档可调强度）</div>
         </div>
@@ -1721,13 +2121,8 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
     let activeIdx = tiers.findIndex((t) => t.tier === activeTier || t.opt.value === selectedValue);
     if (activeIdx < 0) activeIdx = 0;
     const ratio = tiers.length > 1 ? activeIdx / (tiers.length - 1) : 0;
-    const thumbLeft = sliderPosCss(ratio);
-    const fillWidth = sliderFillCss(ratio);
-
-    const dots = tiers.map((_, i) => {
-      const r = i / (tiers.length - 1);
-      return \`<span class="slider-dot \${i <= activeIdx ? 'filled' : ''}" style="left:\${sliderPosCss(r)}"></span>\`;
-    }).join('');
+    const bMeta = tierBadgeMeta(tiers, activeIdx);
+    const isMax = activeIdx === tiers.length - 1;
 
     const stops = tiers.map((t, i) => {
       const r = i / (tiers.length - 1);
@@ -1736,8 +2131,9 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
         : i === tiers.length - 1
           ? 'right:0;'
           : \`left:\${sliderPosCss(r)};transform:translateX(-50%);\`;
+      const stopTone = i === tiers.length - 1 ? 'is-max' : (i === 0 ? 'is-calm' : '');
       return \`
-        <button type="button" class="stop-btn \${i === activeIdx ? 'active' : ''}" data-tier-idx="\${i}" style="\${posStyle}" \${t.opt.disabled ? 'disabled' : ''}>
+        <button type="button" class="stop-btn \${i === activeIdx ? 'active' : ''} \${stopTone}" data-tier-idx="\${i}" style="\${posStyle}" \${t.opt.disabled ? 'disabled' : ''}>
           \${esc(t.tier)}
         </button>
       \`;
@@ -1747,12 +2143,21 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       <div class="slider-box">
         <div class="slider-hdr">
           <span class="slider-label">推理强度</span>
+          <span class="slider-val \${bMeta.cls}" id="mpSliderBadge">\${esc(bMeta.text)}</span>
         </div>
-        <div class="slider-track-wrap" data-slider-track="1" data-ratio="\${ratio}" data-key="\${esc(activeEntry.baseName)}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="\${tiers.length - 1}" aria-valuenow="\${activeIdx}">
+        <div class="slider-track-wrap \${isMax ? 'is-max' : ''}" data-slider-track="1" data-ratio="\${ratio}" data-key="\${esc(activeEntry.baseName)}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="\${tiers.length - 1}" aria-valuenow="\${activeIdx}">
           <div class="slider-track">
-            <div class="slider-fill" style="width:\${fillWidth}"></div>
-            <div class="slider-dots">\${dots}</div>
-            <div class="slider-thumb" style="left:\${thumbLeft}"></div>
+            <div class="slider-fill">
+              <div class="slider-fill-layer slider-fill-calm"></div>
+              <div class="slider-fill-layer slider-fill-warn"></div>
+              <div class="slider-fill-layer slider-fill-max"></div>
+              <div class="slider-stardust" aria-hidden="true">
+                <canvas class="slider-star-canvas"></canvas>
+              </div>
+            </div>
+          </div>
+          <div class="slider-thumb" aria-hidden="true">
+            <div class="slider-thumb-core"></div>
           </div>
         </div>
         <div class="slider-stops">\${stops}</div>
@@ -1771,7 +2176,9 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       const btn = ev.currentTarget;
       if (btn.classList.contains('loading')) return;
       btn.classList.add('loading');
-      btn.textContent = '刷新中…';
+      const lbl = btn.querySelector('span');
+      if (lbl) lbl.textContent = '刷新中…';
+      else btn.textContent = '刷新中…';
       try {
         await triggerQuotaRefresh(ctx);
       } finally {
@@ -1842,115 +2249,229 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
       }
     }
 
-    if (readOnly) {
-      for (const btn of panel.querySelectorAll('[data-tier-idx], [data-slider-track]')) {
-        btn.addEventListener('click', (ev) => {
-          ev.preventDefault();
-          pulseReadOnlyBanner();
-        });
-      }
-      panel._isDraggingSlider = () => false;
-    } else if (activeEntry && activeEntry.tiers.length > 1) {
+    if (activeEntry && activeEntry.tiers.length > 1) {
       const tiers = activeEntry.tiers;
+      const trackWrap = panel.querySelector('[data-slider-track]');
+      const fill = panel.querySelector('.slider-fill');
+      const thumb = panel.querySelector('.slider-thumb');
+      const calmEl = panel.querySelector('.slider-fill-calm');
+      const warnEl = panel.querySelector('.slider-fill-warn');
+      const maxEl = panel.querySelector('.slider-fill-max');
+      const stardustEl = panel.querySelector('.slider-stardust');
+      const starCanvas = panel.querySelector('.slider-star-canvas');
+      const badgeEl = panel.querySelector('#mpSliderBadge');
+      const hdrBadge = panel.querySelector('.hdr-badge');
+
+      const getMetrics = () => {
+        const w = trackWrap ? trackWrap.clientWidth : 0;
+        const h = 32;
+        const ts = 26;
+        const pad = (h - ts) / 2;
+        return { w, h, ts, pad, travel: Math.max(0, w - ts - pad * 2) };
+      };
+
+      const initIdx = Math.max(0, tiers.findIndex((t) => t.tier === activeTier || t.opt.value === sliderSelectedVal));
       let currentVal = sliderSelectedVal ?? effectiveSelected?.value;
       let isDraggingSlider = false;
+      let pos = tiers.length > 1 ? initIdx / (tiers.length - 1) : 0;
+      let target = pos;
+      let vel = 0;
+      let lastTs = 0;
 
-      const syncSliderVisuals = (idx, moveThumb) => {
-        const ratio = tiers.length > 1 ? idx / (tiers.length - 1) : 0;
-        const fill = panel.querySelector('.slider-fill');
-        const thumb = panel.querySelector('.slider-thumb');
-        if (moveThumb !== false) {
-          if (fill) fill.style.width = sliderFillCss(ratio);
-          if (thumb) thumb.style.left = sliderPosCss(ratio);
-          panel.querySelectorAll('.slider-dot').forEach((d, di) => d.classList.toggle('filled', di <= idx));
+      const applyVisual = (rawPos, velocity) => {
+        if (!trackWrap || !fill || !thumb) return;
+        const { w, h, ts, pad, travel } = getMetrics();
+        const clamped = Math.max(0, Math.min(1, rawPos));
+        const overLeft = rawPos < 0 ? Math.min(0.08, -rawPos) : 0;
+        const overRight = rawPos > 1 ? Math.min(0.08, rawPos - 1) : 0;
+        const over = Math.max(overLeft, overRight);
+
+        if (w > 0) {
+          const thumbLeft = pad + clamped * travel;
+          const thumbCenter = thumbLeft + ts / 2;
+          const fillW = Math.min(w, Math.max(h, thumbCenter + h / 2));
+          fill.style.width = fillW.toFixed(2) + 'px';
+
+          const stretch = Math.min(0.14, Math.abs(velocity || 0) * 0.032);
+          const sx = 1 + stretch;
+          const sy = 1 / sx;
+          thumb.style.transform =
+            'translate3d(' + thumbLeft.toFixed(2) + 'px, 0, 0) scale(' + sx.toFixed(3) + ', ' + sy.toFixed(3) + ')';
         }
+
+        if (over > 0.001) {
+          trackWrap.style.transformOrigin = overLeft > 0 ? 'left center' : 'right center';
+          const bSx = 1 + Math.min(0.04, over * 0.55);
+          const bSy = 1 - Math.min(0.03, over * 0.38);
+          trackWrap.style.transform = 'scale(' + bSx.toFixed(4) + ', ' + bSy.toFixed(4) + ')';
+        } else {
+          trackWrap.style.transform = '';
+        }
+
+        if (calmEl) calmEl.style.opacity = '1';
+        if (warnEl) warnEl.style.opacity = (clamped <= 0.5 ? clamped / 0.5 : 1).toFixed(3);
+        if (maxEl) maxEl.style.opacity = (clamped <= 0.5 ? 0 : (clamped - 0.5) / 0.5).toFixed(3);
+
+        // Starfield galaxy only lights up at the model's highest reasoning tier (e.g. High on Argon, XHigh on Neon/Helium)
+        const maxGate = tiers.length <= 2 ? 0.68 : 0.78;
+        const starOp = Math.max(0, Math.min(1, (clamped - maxGate) / (1 - maxGate)));
+        if (stardustEl) {
+          stardustEl.style.opacity = starOp.toFixed(3);
+        }
+        const isMaxNow = clamped > 0.84;
+        trackWrap.classList.toggle('is-max', isMaxNow);
+        if (hdrBadge) hdrBadge.classList.toggle('is-max-tier', isMaxNow);
+        setMpStarfieldActive(starOp > 0.02, starCanvas, fill);
+      };
+
+      const syncLabels = (idx) => {
         panel.querySelectorAll('.stop-btn').forEach((b, bi) => b.classList.toggle('active', bi === idx));
-      };
-
-      const selectTierIdx = (idx, moveThumb) => {
-        const clamped = Math.max(0, Math.min(tiers.length - 1, idx));
-        const item = tiers[clamped];
-        if (!item || item.opt.disabled) return false;
-        panel._settleUntil = Date.now() + 480;
-        if (currentVal !== item.opt.value) {
-          currentVal = item.opt.value;
-          const liveCtx = findModelContext(activeBtn) || ctx;
-          if (activeEntry.isUnifiedOrchestrator) {
-            applyOrchestratorPick(liveCtx, activeEntry, item.opt, true);
-          } else {
-            optimisticState = { opt: item.opt, plannerOpt: null, until: Date.now() + 450 };
-            liveCtx.setSelectedModel?.(item.opt);
-          }
+        const bm = tierBadgeMeta(tiers, idx);
+        if (badgeEl) {
+          badgeEl.textContent = bm.text;
+          badgeEl.className = 'slider-val ' + bm.cls;
         }
-        syncSliderVisuals(clamped, moveThumb);
-        return true;
+        if (trackWrap) trackWrap.setAttribute('aria-valuenow', String(idx));
       };
 
-      for (const btn of panel.querySelectorAll('[data-tier-idx]')) {
-        btn.addEventListener('click', () => selectTierIdx(Number(btn.getAttribute('data-tier-idx')), true));
-      }
+      const stepSpring = (ts) => {
+        if (isDraggingSlider || !trackWrap || !trackWrap.isConnected) {
+          mpSpringRaf = 0;
+          return;
+        }
+        const dt = lastTs ? Math.min(0.032, Math.max(0.001, (ts - lastTs) / 1000)) : 0.016;
+        lastTs = ts;
+        const force = (target - pos) * 380;
+        const accel = force - vel * 21;
+        vel += accel * dt;
+        pos += vel * dt;
+        if (Math.abs(target - pos) < 0.0012 && Math.abs(vel) < 0.008) {
+          pos = target;
+          vel = 0;
+          mpSpringRaf = 0;
+          lastTs = 0;
+          applyVisual(pos, 0);
+          return;
+        }
+        applyVisual(pos, vel);
+        mpSpringRaf = requestAnimationFrame(stepSpring);
+      };
 
-      const trackWrap = panel.querySelector('[data-slider-track]');
-      const track = panel.querySelector('.slider-track');
-      if (trackWrap && track) {
-        const ratioFromClientX = (clientX) => {
-          const rect = track.getBoundingClientRect();
-          const span = rect.width - 32;
-          if (span <= 0) return 0;
-          return Math.max(0, Math.min(1, (clientX - rect.left - 16) / span));
-        };
-        const followPointer = (clientX) => {
-          const r = ratioFromClientX(clientX);
-          const fill = panel.querySelector('.slider-fill');
-          const thumb = panel.querySelector('.slider-thumb');
-          if (thumb) thumb.style.left = sliderPosCss(r);
-          if (fill) fill.style.width = sliderFillCss(r);
-          panel.querySelectorAll('.slider-dot').forEach((d, di) => {
-            const dotR = tiers.length > 1 ? di / (tiers.length - 1) : 0;
-            d.classList.toggle('filled', dotR <= r + 0.01);
+      const animateTo = (nextPos) => {
+        target = Math.max(0, Math.min(1, nextPos));
+        if (!mpSpringRaf) {
+          lastTs = 0;
+          mpSpringRaf = requestAnimationFrame(stepSpring);
+        }
+      };
+
+      // Initial crisp layout (after panel attaches/measures)
+      applyVisual(pos, 0);
+      requestAnimationFrame(() => applyVisual(pos, 0));
+
+      if (readOnly) {
+        for (const btn of panel.querySelectorAll('[data-tier-idx], [data-slider-track]')) {
+          btn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            pulseReadOnlyBanner();
           });
-          selectTierIdx(Math.round(r * (tiers.length - 1)), false);
+        }
+        panel._isDraggingSlider = () => false;
+      } else {
+        const selectTierIdx = (idx, animate) => {
+          const clamped = Math.max(0, Math.min(tiers.length - 1, idx));
+          const item = tiers[clamped];
+          if (!item || item.opt.disabled) return false;
+          panel._settleUntil = Date.now() + 520;
+          if (currentVal !== item.opt.value) {
+            currentVal = item.opt.value;
+            const liveCtx = findModelContext(activeBtn) || ctx;
+            if (activeEntry.isUnifiedOrchestrator) {
+              applyOrchestratorPick(liveCtx, activeEntry, item.opt, true);
+            } else {
+              optimisticState = { opt: item.opt, plannerOpt: null, until: Date.now() + 450 };
+              liveCtx.setSelectedModel?.(item.opt);
+            }
+          }
+          syncLabels(clamped);
+          if (animate) {
+            animateTo(tiers.length > 1 ? clamped / (tiers.length - 1) : 0);
+          }
+          return true;
         };
 
-        trackWrap.addEventListener('pointerdown', (ev) => {
-          if (ev.button !== 0) return;
-          ev.preventDefault();
-          isDraggingSlider = true;
-          trackWrap.classList.add('dragging');
-          try { trackWrap.setPointerCapture(ev.pointerId); } catch {}
-          followPointer(ev.clientX);
+        for (const btn of panel.querySelectorAll('[data-tier-idx]')) {
+          btn.addEventListener('click', () => selectTierIdx(Number(btn.getAttribute('data-tier-idx')), true));
+        }
 
-          const onMove = (me) => followPointer(me.clientX);
-          const onUp = (ue) => {
-            isDraggingSlider = false;
-            trackWrap.removeEventListener('pointermove', onMove);
-            trackWrap.removeEventListener('pointerup', onUp);
-            trackWrap.removeEventListener('pointercancel', onUp);
-            // Release: re-enable transitions, then snap to the nearest stop with a spring bounce.
-            trackWrap.classList.remove('dragging');
-            const thumb = panel.querySelector('.slider-thumb');
-            if (thumb) void thumb.offsetWidth;
-            const r = ratioFromClientX(ue && typeof ue.clientX === 'number' ? ue.clientX : 0);
-            const snapIdx = Math.round(r * (tiers.length - 1));
-            selectTierIdx(snapIdx, true);
+        if (trackWrap) {
+          const rawPosFromClientX = (clientX) => {
+            const rect = trackWrap.getBoundingClientRect();
+            const { ts, pad, travel } = getMetrics();
+            if (travel <= 0) return 0;
+            const raw = (clientX - rect.left - pad - ts / 2) / travel;
+            if (raw < 0) return Math.max(-0.075, raw * 0.24);
+            if (raw > 1) return Math.min(1.075, 1 + (raw - 1) * 0.24);
+            return raw;
           };
-          trackWrap.addEventListener('pointermove', onMove);
-          trackWrap.addEventListener('pointerup', onUp);
-          trackWrap.addEventListener('pointercancel', onUp);
-        });
 
-        trackWrap.addEventListener('keydown', (ev) => {
-          const curIdx = Math.max(0, tiers.findIndex((t) => t.opt.value === currentVal));
-          if (ev.key === 'ArrowRight' || ev.key === 'ArrowUp') {
+          trackWrap.addEventListener('pointerdown', (ev) => {
+            if (ev.button !== 0) return;
             ev.preventDefault();
-            selectTierIdx(curIdx + 1, true);
-          } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowDown') {
-            ev.preventDefault();
-            selectTierIdx(curIdx - 1, true);
-          }
-        });
+            isDraggingSlider = true;
+            if (mpSpringRaf) {
+              cancelAnimationFrame(mpSpringRaf);
+              mpSpringRaf = 0;
+            }
+            vel = 0;
+            trackWrap.classList.add('dragging');
+            try { trackWrap.setPointerCapture(ev.pointerId); } catch {}
+            const nextPos = rawPosFromClientX(ev.clientX);
+            pos = nextPos;
+            applyVisual(pos, 0);
+            syncLabels(Math.round(Math.max(0, Math.min(1, pos)) * (tiers.length - 1)));
+
+            const onMove = (me) => {
+              const np = rawPosFromClientX(me.clientX);
+              vel = (np - pos) * 30;
+              pos = np;
+              applyVisual(pos, vel);
+              syncLabels(Math.round(Math.max(0, Math.min(1, pos)) * (tiers.length - 1)));
+            };
+            const onUp = (ue) => {
+              isDraggingSlider = false;
+              trackWrap.removeEventListener('pointermove', onMove);
+              trackWrap.removeEventListener('pointerup', onUp);
+              trackWrap.removeEventListener('pointercancel', onUp);
+              try { trackWrap.releasePointerCapture(ue.pointerId); } catch {}
+              trackWrap.classList.remove('dragging');
+              const snapIdx = Math.round(Math.max(0, Math.min(1, pos)) * (tiers.length - 1));
+              selectTierIdx(snapIdx, true);
+            };
+            trackWrap.addEventListener('pointermove', onMove);
+            trackWrap.addEventListener('pointerup', onUp);
+            trackWrap.addEventListener('pointercancel', onUp);
+          });
+
+          trackWrap.addEventListener('keydown', (ev) => {
+            const curIdx = Math.max(0, tiers.findIndex((t) => t.opt.value === currentVal));
+            if (ev.key === 'ArrowRight' || ev.key === 'ArrowUp') {
+              ev.preventDefault();
+              selectTierIdx(curIdx + 1, true);
+            } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowDown') {
+              ev.preventDefault();
+              selectTierIdx(curIdx - 1, true);
+            } else if (ev.key === 'Home') {
+              ev.preventDefault();
+              selectTierIdx(0, true);
+            } else if (ev.key === 'End') {
+              ev.preventDefault();
+              selectTierIdx(tiers.length - 1, true);
+            }
+          });
+        }
+        panel._isDraggingSlider = () => isDraggingSlider;
       }
-      panel._isDraggingSlider = () => isDraggingSlider;
     } else {
       panel._isDraggingSlider = () => false;
     }
@@ -2061,6 +2582,7 @@ export function buildPickerWidgetScript(bindingName = '__agyModelPickerCall') {
   window.__agyModelPickerToggle = togglePicker;
   window.__agyModelPickerDispose = () => {
     stopAutoRefresh();
+    stopMpEffects();
     detachBtnObserver();
     document.removeEventListener('pointerdown', onPointerOrMouseDown, true);
     document.removeEventListener('mousedown', onPointerOrMouseDown, true);

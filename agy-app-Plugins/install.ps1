@@ -41,10 +41,11 @@ if (-not $SkipShortcuts) {
   $debugFlags = '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1'
   $defaultExe = Join-Path $env:LOCALAPPDATA 'Programs\antigravity\Antigravity.exe'
   $specialDesktop = [Environment]::GetFolderPath('Desktop')
+  $publicDesktopLnk = Join-Path $env:PUBLIC 'Desktop\Antigravity.lnk'
   $shortcuts = @(
     (Join-Path $specialDesktop 'Antigravity.lnk'),
     (Join-Path $env:USERPROFILE 'Desktop\Antigravity.lnk'),
-    (Join-Path $env:PUBLIC 'Desktop\Antigravity.lnk'),
+    $publicDesktopLnk,
     (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Antigravity.lnk'),
     (Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Antigravity.lnk')
   ) | Select-Object -Unique
@@ -56,13 +57,17 @@ if (-not $SkipShortcuts) {
         $existing = ($sc.Arguments | Out-String).Trim()
         if ($existing -notlike '*--remote-debugging-port=*') {
           $sc.Arguments = if ($existing) { "$existing $debugFlags" } else { $debugFlags }
-          $sc.Save()
-          Write-Host "  Updated shortcut: $lnk" -ForegroundColor Green
+          try {
+            $sc.Save()
+            Write-Host "  Updated shortcut: $lnk" -ForegroundColor Green
+          } catch {
+            Write-Host "  Skipped (no write permission or locked): $lnk" -ForegroundColor Yellow
+          }
         } else {
           Write-Host "  Already configured: $lnk" -ForegroundColor DarkGray
         }
       }
-    } elseif (Test-Path $defaultExe) {
+    } elseif (($lnk -ine $publicDesktopLnk) -and (Test-Path $defaultExe)) {
       $dir = Split-Path $lnk -Parent
       if (Test-Path $dir) {
         $sc = $shell.CreateShortcut($lnk)
@@ -70,8 +75,12 @@ if (-not $SkipShortcuts) {
         $sc.Arguments = $debugFlags
         $sc.WorkingDirectory = Split-Path $defaultExe -Parent
         $sc.IconLocation = "$defaultExe,0"
-        $sc.Save()
-        Write-Host "  Created shortcut: $lnk" -ForegroundColor Green
+        try {
+          $sc.Save()
+          Write-Host "  Created shortcut: $lnk" -ForegroundColor Green
+        } catch {
+          Write-Host "  Skipped (no write permission or locked): $lnk" -ForegroundColor Yellow
+        }
       }
     }
   }

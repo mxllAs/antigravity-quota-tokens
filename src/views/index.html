@@ -272,9 +272,9 @@
   </div>
 
   <!-- Section 3: GitHub Activity Heatmap -->
-  <div class="section-title">
+  <div class="section-title heatmap-section-title">
     <span id="lblHeatmap">GitHub 活跃贡献热力图</span>
-    <span id="heatHoverDate" style="font-size: 10px; font-weight: normal; color: var(--text-muted);">鼠标悬停方块查看详情</span>
+    <span id="heatHoverDate">鼠标悬停方块查看详情</span>
   </div>
   <div class="card heatmap-card">
     <div class="heat-summary-bar">
@@ -340,25 +340,30 @@
     </div>
 
     <div class="cli-slider-box">
-      <div class="cli-slider-track-wrap">
-        <div class="cli-slider-track-bg">
-          <div class="cli-slider-track-fill" id="cliSliderFill" style="width: 0%;"></div>
+      <div
+        class="cli-slider-track-wrap cli-capsule-slider"
+        id="cliContextSlider"
+        role="slider"
+        tabindex="0"
+        aria-label="agy-cli 上下文压缩阈值"
+        aria-valuemin="0"
+        aria-valuemax="2"
+        aria-valuenow="0"
+        aria-valuetext="256K"
+      >
+        <div class="cli-slider-track-bg" id="cliSliderTrackBg">
+          <div class="cli-slider-track-fill" id="cliSliderFill">
+            <div class="cli-fill-layer cli-fill-calm" id="cliFillCalm"></div>
+            <div class="cli-fill-layer cli-fill-warn" id="cliFillWarn"></div>
+            <div class="cli-fill-layer cli-fill-heavy" id="cliFillHeavy"></div>
+            <div class="cli-slider-stardust" id="cliSliderStardust" aria-hidden="true">
+              <canvas class="cli-star-canvas" id="cliStarCanvas"></canvas>
+            </div>
+          </div>
         </div>
-        <div class="cli-slider-ticks" aria-hidden="true">
-          <span class="cli-tick-dot active" data-index="0"></span>
-          <span class="cli-tick-dot" data-index="1"></span>
-          <span class="cli-tick-dot" data-index="2"></span>
+        <div class="cli-slider-thumb" id="cliSliderThumb" aria-hidden="true">
+          <div class="cli-thumb-core"></div>
         </div>
-        <input
-          type="range"
-          min="0"
-          max="2"
-          step="1"
-          value="0"
-          id="cliContextSlider"
-          class="cli-context-range"
-          aria-label="agy-cli 上下文压缩阈值"
-        />
       </div>
       <div class="cli-slider-stops" id="cliSliderStops">
         <button type="button" class="cli-stop-btn active" data-preset="256K" data-index="0">

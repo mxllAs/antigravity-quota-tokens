@@ -18,6 +18,7 @@ const UI_ICONS = {
   star: '<svg class="ui-icon ui-icon-xs icon-star" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>',
   archive: '<svg class="ui-icon ui-icon-xs icon-archive" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>',
   folder: '<svg class="ui-icon ui-icon-xs icon-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>',
+  lock: '<svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>',
 };
 
 const I18N = {
@@ -44,6 +45,10 @@ const I18N = {
     claudeNoAccess: '未开通 3P 权限 (活动版 Pro 专享 Gemini)',
     claudeNoAccessHint: '活动领取的 Pro 账号官方未分配 Claude 额度',
     noAccessTag: '未开通',
+    cooldownTag: '5h 冷却中',
+    exhaustedTag: '本周已耗尽',
+    recoverSuffix: ' 恢复',
+    unlockSuffix: ' 解锁',
     fiveHUsed: '5h消耗: ',
     resetPrefix: '重置: ',
     weeklyHealth: '周额度健康度',
@@ -75,6 +80,9 @@ const I18N = {
     noActivity: '无活跃交互',
     secHistory: '历史项目与会话明细',
     subHistory: '点击展开会话',
+    projectsCountSub: '共 {n} 个 · 点击展开',
+    projectsShowMore: '展开其余 {n} 个项目',
+    projectsCollapse: '收起项目列表',
     currentTag: ' (当前)',
     sessionWord: '会话',
     refreshingToast: '正在刷新配额与用量...',
@@ -136,6 +144,10 @@ const I18N = {
     claudeNoAccess: 'No 3P Access (Promo Pro: Gemini Only)',
     claudeNoAccessHint: 'Promotional Pro account without Claude quota allocation',
     noAccessTag: 'No Access',
+    cooldownTag: '5h Cooldown',
+    exhaustedTag: 'Weekly Exhausted',
+    recoverSuffix: '',
+    unlockSuffix: '',
     fiveHUsed: '5h Used: ',
     resetPrefix: 'Resets: ',
     weeklyHealth: 'Weekly Quota Health',
@@ -167,6 +179,10 @@ const I18N = {
     noActivity: 'No activity',
     secHistory: 'Historical Projects & Sessions',
     subHistory: 'Click to expand',
+    projectsCountSub: '{n} total · Click to expand',
+    projectsShowMore: 'Show {n} more projects',
+    projectsShowMoreOne: 'Show 1 more project',
+    projectsCollapse: 'Collapse projects',
     currentTag: ' (Current)',
     sessionWord: 'Session',
     refreshingToast: 'Refreshing quotas & usage...',
@@ -419,6 +435,112 @@ window.addEventListener('message', (event) => {
   }
 });
 
+function formatRecoveryTime(isoString) {
+  if (!isoString) return '';
+  const target = new Date(isoString);
+  const diffMs = target.getTime() - Date.now();
+  if (isNaN(target.getTime()) || diffMs <= 0) return '';
+  const hh = String(target.getHours()).padStart(2, '0');
+  const mm = String(target.getMinutes()).padStart(2, '0');
+  const hm = hh + ':' + mm;
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startTarget = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const dayDiff = Math.round((startTarget - startToday) / 86400000);
+  const isEn = currentLang === 'en';
+  if (dayDiff === 0) return hm;
+  if (dayDiff === 1) return (isEn ? 'Tmrw ' : '明天 ') + hm;
+  if (dayDiff > 1 && dayDiff < 7) {
+    const days = isEn
+      ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+      : ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    return days[target.getDay()] + ' ' + hm;
+  }
+  const mo = String(target.getMonth() + 1).padStart(2, '0');
+  const da = String(target.getDate()).padStart(2, '0');
+  return mo + '/' + da + ' ' + hm;
+}
+
+function applyQuotaCardState(cardEl, mode, t) {
+  if (!cardEl) return;
+  cardEl.classList.remove('card-cooldown', 'card-exhausted');
+  const nameEl = cardEl.querySelector('.quota-name');
+  let pill = nameEl ? nameEl.querySelector('.quota-state-pill') : null;
+  if (mode === 'cooldown' || mode === 'exhausted') {
+    cardEl.classList.add(mode === 'cooldown' ? 'card-cooldown' : 'card-exhausted');
+    if (nameEl) {
+      if (!pill) {
+        pill = document.createElement('span');
+        pill.className = 'quota-state-pill';
+        nameEl.appendChild(pill);
+      }
+      pill.className =
+        'quota-state-pill ' +
+        (mode === 'cooldown' ? 'pill-cooldown' : 'pill-exhausted');
+      pill.innerText = mode === 'cooldown' ? t.cooldownTag : t.exhaustedTag;
+    }
+  } else if (pill) {
+    pill.remove();
+  }
+}
+
+function applyQuotaDot(dotEl, mode, remainingPct) {
+  if (!dotEl) return;
+  if (mode === 'exhausted') {
+    dotEl.className = 'dot dot-lock';
+    dotEl.innerHTML = UI_ICONS.lock;
+    return;
+  }
+  dotEl.innerHTML = '';
+  dotEl.className =
+    'dot ' +
+    (mode === 'cooldown'
+      ? 'dot-yellow'
+      : remainingPct > 50
+        ? 'dot-green'
+        : remainingPct > 20
+          ? 'dot-yellow'
+          : 'dot-red');
+}
+
+function applyWeeklyBadgeTone(badgeEl, remainingPct) {
+  if (!badgeEl) return;
+  badgeEl.classList.remove(
+    'weekly-val-low',
+    'weekly-val-critical',
+    'weekly-val-exhausted'
+  );
+  if (remainingPct <= 0) {
+    badgeEl.classList.add('weekly-val-exhausted');
+  } else if (remainingPct <= 10) {
+    badgeEl.classList.add('weekly-val-critical');
+  } else if (remainingPct <= 30) {
+    badgeEl.classList.add('weekly-val-low');
+  }
+}
+
+function formatResetDisplay(isoString, mode, t) {
+  const cd = formatCountdown(isoString);
+  if (!cd) return '';
+  if (mode === 'normal') return cd;
+  const at = formatRecoveryTime(isoString);
+  const suffix = mode === 'exhausted' ? t.unlockSuffix : t.recoverSuffix;
+  return at ? cd + ' · ' + at + suffix : cd;
+}
+
+function resolveQuotaCardMode(group) {
+  if (!group) return 'normal';
+  const weeklyZero = group.weekly && group.weekly.remaining_pct <= 0;
+  const primary = group.five_hour || group;
+  if (weeklyZero || (!group.five_hour && primary.remaining_pct <= 0)) {
+    return 'exhausted';
+  }
+  if (group.five_hour && group.five_hour.remaining_pct <= 0) {
+    return 'cooldown';
+  }
+  return 'normal';
+}
+
 function setResetLabel(textId, wrapId, prefix, cd) {
   const textEl = document.getElementById(textId);
   const wrapEl = document.getElementById(wrapId);
@@ -495,29 +617,38 @@ function renderData(quota, tokens) {
             : g.models_hint;
       }
       const fiveH = g.five_hour || g;
+      const gMode = resolveQuotaCardMode(g);
+      applyQuotaCardState(document.getElementById('cardGemini'), gMode, t);
       document.getElementById('geminiPct').innerText =
         fiveH.remaining_pct + '%';
       document.getElementById('geminiBar').style.width =
         fiveH.remaining_pct + '%';
       document.getElementById('geminiUsed').innerText =
         formatUsedText(g, fiveH.used_pct);
-      const cd = formatCountdown(fiveH.reset_time);
-      setResetLabel('geminiReset', 'geminiResetWrap', t.resetPrefix, cd);
+      const gResetIso =
+        gMode === 'exhausted' && g.weekly && g.weekly.reset_time
+          ? g.weekly.reset_time
+          : fiveH.reset_time;
+      const cd = formatResetDisplay(gResetIso, gMode, t);
+      setResetLabel(
+        'geminiReset',
+        'geminiResetWrap',
+        gMode !== 'normal' ? '' : t.resetPrefix,
+        cd
+      );
 
-      const dot = document.getElementById('geminiDot');
-      dot.className =
-        'dot ' +
-        (fiveH.remaining_pct > 50
-          ? 'dot-green'
-          : fiveH.remaining_pct > 20
-            ? 'dot-yellow'
-            : 'dot-red');
+      applyQuotaDot(
+        document.getElementById('geminiDot'),
+        gMode,
+        fiveH.remaining_pct
+      );
 
       const wRow = document.getElementById('geminiWeeklyRow');
       if (g.weekly) {
         wRow.style.display = 'flex';
-        document.getElementById('geminiWeeklyVal').innerText =
-          t.remaining + g.weekly.remaining_pct + '%';
+        const gWeeklyBadge = document.getElementById('geminiWeeklyVal');
+        gWeeklyBadge.innerText = t.remaining + g.weekly.remaining_pct + '%';
+        applyWeeklyBadgeTone(gWeeklyBadge, g.weekly.remaining_pct);
         const wCd = formatCountdown(g.weekly.reset_time);
         setResetLabel('geminiWeeklyReset', 'geminiWeeklyResetWrap', '', wCd);
       } else {
@@ -547,21 +678,23 @@ function renderData(quota, tokens) {
                 : g4.models_hint;
           }
         }
+        const g4Mode = weekly.remaining_pct <= 0 ? 'exhausted' : 'normal';
+        applyQuotaCardState(cardG4, g4Mode, t);
         document.getElementById('gemini4Pct').innerText = weekly.remaining_pct + '%';
         document.getElementById('gemini4Bar').style.width = weekly.remaining_pct + '%';
         document.getElementById('gemini4Used').innerText = (currentLang === 'en' ? 'Weekly Used: ' : '周额度消耗: ') + weekly.used_pct + '%';
-        const cd = formatCountdown(weekly.reset_time);
-        setResetLabel('gemini4Reset', 'gemini4ResetWrap', t.resetPrefix, cd);
-        const dot = document.getElementById('gemini4Dot');
-        if (dot) {
-          dot.className =
-            'dot ' +
-            (weekly.remaining_pct > 50
-              ? 'dot-green'
-              : weekly.remaining_pct > 20
-                ? 'dot-yellow'
-                : 'dot-red');
-        }
+        const cd = formatResetDisplay(weekly.reset_time, g4Mode, t);
+        setResetLabel(
+          'gemini4Reset',
+          'gemini4ResetWrap',
+          g4Mode !== 'normal' ? '' : t.resetPrefix,
+          cd
+        );
+        applyQuotaDot(
+          document.getElementById('gemini4Dot'),
+          g4Mode,
+          weekly.remaining_pct
+        );
       } else {
         cardG4.style.display = 'none';
       }
@@ -570,6 +703,7 @@ function renderData(quota, tokens) {
     // Claude Pool
     const cardClaude = document.getElementById('cardClaude');
     if (quota.has_claude === false) {
+      applyQuotaCardState(cardClaude, 'normal', t);
       if (cardClaude) cardClaude.classList.add('card-disabled');
       document.getElementById('claudePct').innerText = t.noAccessTag;
       document.getElementById('claudePct').style.color = '#9ca3af';
@@ -577,7 +711,10 @@ function renderData(quota, tokens) {
       document.getElementById('claudeUsed').innerText = t.claudeNoAccess;
       setResetLabel('claudeReset', 'claudeResetWrap', '', '');
       const dot = document.getElementById('claudeDot');
-      if (dot) dot.className = 'dot dot-gray';
+      if (dot) {
+        dot.innerHTML = '';
+        dot.className = 'dot dot-gray';
+      }
       const hint = document.getElementById('claudeModelsHint');
       if (hint) hint.innerText = t.claudeNoAccessHint;
       const wRow = document.getElementById('claudeWeeklyRow');
@@ -588,6 +725,8 @@ function renderData(quota, tokens) {
       if (hint) hint.innerText = t.claudeHint;
       const c = quota.claude;
       const fiveH = c.five_hour || c;
+      const cMode = resolveQuotaCardMode(c);
+      applyQuotaCardState(cardClaude, cMode, t);
       document.getElementById('claudePct').innerText =
         fiveH.remaining_pct + '%';
       document.getElementById('claudePct').style.color = '';
@@ -595,25 +734,30 @@ function renderData(quota, tokens) {
         fiveH.remaining_pct + '%';
       document.getElementById('claudeUsed').innerText =
         formatUsedText(c, fiveH.used_pct);
-      const cd = formatCountdown(fiveH.reset_time);
-      setResetLabel('claudeReset', 'claudeResetWrap', t.resetPrefix, cd);
+      const cResetIso =
+        cMode === 'exhausted' && c.weekly && c.weekly.reset_time
+          ? c.weekly.reset_time
+          : fiveH.reset_time;
+      const cd = formatResetDisplay(cResetIso, cMode, t);
+      setResetLabel(
+        'claudeReset',
+        'claudeResetWrap',
+        cMode !== 'normal' ? '' : t.resetPrefix,
+        cd
+      );
 
-      const dot = document.getElementById('claudeDot');
-      if (dot) {
-        dot.className =
-          'dot ' +
-          (fiveH.remaining_pct > 50
-            ? 'dot-green'
-            : fiveH.remaining_pct > 20
-              ? 'dot-yellow'
-              : 'dot-red');
-      }
+      applyQuotaDot(
+        document.getElementById('claudeDot'),
+        cMode,
+        fiveH.remaining_pct
+      );
 
       const wRow = document.getElementById('claudeWeeklyRow');
       if (c.weekly) {
         wRow.style.display = 'flex';
-        document.getElementById('claudeWeeklyVal').innerText =
-          t.remaining + c.weekly.remaining_pct + '%';
+        const cWeeklyBadge = document.getElementById('claudeWeeklyVal');
+        cWeeklyBadge.innerText = t.remaining + c.weekly.remaining_pct + '%';
+        applyWeeklyBadgeTone(cWeeklyBadge, c.weekly.remaining_pct);
         const wCd = formatCountdown(c.weekly.reset_time);
         setResetLabel('claudeWeeklyReset', 'claudeWeeklyResetWrap', '', wCd);
       } else {
@@ -1096,17 +1240,19 @@ function renderHeatmap(allDaily) {
             t.turns +
             ')'
           : t.noActivity;
+      const compactHoverText =
+        tokens > 0
+          ? dateStr + ' · ' + formatUnit(tokens) + ' · ' + turns + ' ' + t.turns
+          : dateStr + ' · ' + t.noActivity;
       const tipText = dateStr + ': ' + formattedVal;
       cell.title = tipText;
 
       cell.addEventListener('mouseenter', function () {
         const hDate = document.getElementById('heatHoverDate');
-        if (hDate) hDate.innerText = tipText;
-      });
-
-      cell.addEventListener('mouseleave', function () {
-        const hDate = document.getElementById('heatHoverDate');
-        if (hDate) hDate.innerText = t.heatHover;
+        if (hDate) {
+          hDate.innerText = compactHoverText;
+          hDate.title = tipText;
+        }
       });
 
       weekCol.appendChild(cell);
@@ -1114,6 +1260,14 @@ function renderHeatmap(allDaily) {
 
     weeksGrid.appendChild(weekCol);
   });
+
+  weeksGrid.onmouseleave = function () {
+    const hDate = document.getElementById('heatHoverDate');
+    if (hDate) {
+      hDate.innerText = t.heatHover;
+      hDate.title = '';
+    }
+  };
 
   if (graphSection) {
     setTimeout(function () {
@@ -1130,15 +1284,36 @@ function toYMD(d) {
 }
 
 // ==================== Projects with Drill-down Sessions ====================
+const DEFAULT_VISIBLE_PROJECTS = 5;
+const expandedProjectNames = new Set();
+let showAllProjects = Boolean(
+  vscode.getState && (vscode.getState() || {}).showAllProjects
+);
+
 function renderProjectsWithSessions(projects, currentProj) {
   const t = I18N[currentLang] || I18N.zh;
   const container = document.getElementById('projectsContainer');
   if (!container) return;
   container.innerHTML = '';
 
-  const currentProjName = currentProj ? currentProj.name : '';
+  const list = Array.isArray(projects) ? projects : [];
+  const subEl = document.getElementById('lblHistorySub');
+  if (subEl) {
+    subEl.innerText =
+      list.length > 0
+        ? t.projectsCountSub.replace('{n}', String(list.length))
+        : t.subHistory;
+  }
+  if (list.length === 0) return;
 
-  projects.forEach((p, idx) => {
+  const currentProjName = currentProj ? currentProj.name : '';
+  const visibleProjects =
+    showAllProjects || list.length <= DEFAULT_VISIBLE_PROJECTS
+      ? list
+      : list.filter((p, idx) => idx < DEFAULT_VISIBLE_PROJECTS || p.name === currentProjName);
+  const hiddenCount = list.length - visibleProjects.length;
+
+  visibleProjects.forEach((p) => {
     const card = document.createElement('div');
     card.className = 'project-card-item';
 
@@ -1213,6 +1388,10 @@ function renderProjectsWithSessions(projects, currentProj) {
     if (hasSessions) {
       const sessBox = document.createElement('div');
       sessBox.className = 'sessions-container';
+      if (expandedProjectNames.has(p.name)) {
+        sessBox.classList.add('open');
+        arrow.classList.add('expanded');
+      }
 
       p.session_items.forEach((s) => {
         const row = document.createElement('div');
@@ -1324,50 +1503,323 @@ function renderProjectsWithSessions(projects, currentProj) {
         if (sessBox.classList.contains('open')) {
           sessBox.classList.remove('open');
           arrow.classList.remove('expanded');
+          expandedProjectNames.delete(p.name);
         } else {
           sessBox.classList.add('open');
           arrow.classList.add('expanded');
+          expandedProjectNames.add(p.name);
         }
       });
     }
 
     container.appendChild(card);
   });
+
+  if (hiddenCount > 0 || (showAllProjects && list.length > DEFAULT_VISIBLE_PROJECTS)) {
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'projects-toggle-btn' + (showAllProjects ? ' expanded' : '');
+    toggleBtn.setAttribute('aria-expanded', String(showAllProjects));
+
+    const labelSpan = document.createElement('span');
+    if (showAllProjects) {
+      labelSpan.innerText = t.projectsCollapse;
+    } else if (hiddenCount === 1 && t.projectsShowMoreOne) {
+      labelSpan.innerText = t.projectsShowMoreOne;
+    } else {
+      labelSpan.innerText = t.projectsShowMore.replace('{n}', String(hiddenCount));
+    }
+
+    const arrowSpan = document.createElement('span');
+    arrowSpan.className = 'projects-toggle-arrow';
+    arrowSpan.innerHTML = UI_ICONS.chevronRight;
+
+    toggleBtn.appendChild(labelSpan);
+    toggleBtn.appendChild(arrowSpan);
+    toggleBtn.addEventListener('click', () => {
+      showAllProjects = !showAllProjects;
+      if (vscode.setState) {
+        const prevState = (vscode.getState && vscode.getState()) || {};
+        vscode.setState({ ...prevState, showAllProjects });
+      }
+      renderProjectsWithSessions(list, currentProj);
+      if (!showAllProjects) {
+        const historyHeader = document.getElementById('lblHistory');
+        if (historyHeader && historyHeader.getBoundingClientRect().top < 0) {
+          historyHeader.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }
+      }
+    });
+
+    container.appendChild(toggleBtn);
+  }
 }
 
 // ==================== agy-cli Context Compaction Slider ====================
 const CLI_CONTEXT_PRESETS = ['256K', '512K', '900K'];
+const cliSliderState = {
+  pos: 0,
+  vel: 0,
+  target: 0,
+  dragging: false,
+  rafId: 0,
+  lastTs: 0,
+  initialized: false,
+  committedIdx: 0,
+};
 
-function renderCliContextWindow(info) {
-  const t = I18N[currentLang] || I18N.zh;
-  const preset =
-    info && CLI_CONTEXT_PRESETS.includes(info.contextWindow)
-      ? info.contextWindow
-      : '256K';
-  const idx = CLI_CONTEXT_PRESETS.indexOf(preset);
+// Elliptical capsule galaxy starfield (clockwise orbit: top → right → bottom → left)
+const CLI_STAR_COUNT = 28;
+const cliStarState = {
+  rafId: 0,
+  active: false,
+  lastTs: 0,
+  time: 0,
+  stars: Array.from({ length: CLI_STAR_COUNT }, (_, i) => {
+    const seed = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
+    const r1 = seed - Math.floor(seed);
+    const seed2 = Math.sin(i * 39.3468 + 11.135) * 24634.6345;
+    const r2 = seed2 - Math.floor(seed2);
+    const seed3 = Math.sin(i * 93.9898 + 41.732) * 19283.4712;
+    const r3 = seed3 - Math.floor(seed3);
+    const isOuter = i % 3 !== 0;
+    return {
+      // Base angle spread around the full ellipse with subtle natural clustering
+      theta: (i / CLI_STAR_COUNT) * Math.PI * 2 + (r1 - 0.5) * 0.28,
+      // Slight speed variance so groups drift gracefully past each other
+      speed: (isOuter ? 0.34 : 0.24) + r2 * 0.14,
+      // Minor radial thickness (band width) + ring depth
+      rxScale: 0.90 + r3 * 0.10,
+      ryScale: isOuter ? (0.72 + r2 * 0.26) : (0.36 + r1 * 0.32),
+      yJitter: (r2 - 0.5) * 2.2,
+      // Crisp micro-star radii (px)
+      radius: 0.55 + r1 * r3 * 1.15,
+      baseAlpha: isOuter ? (0.58 + r3 * 0.36) : (0.42 + r2 * 0.36),
+      twinkleSpeed: 1.4 + r2 * 2.4,
+      twinklePhase: r1 * Math.PI * 2,
+    };
+  }),
+};
 
+function drawCliStarfield(tSec) {
+  const canvas = document.getElementById('cliStarCanvas');
+  const fill = document.getElementById('cliSliderFill');
+  if (!canvas || !fill) return;
+  const w = fill.clientWidth || 0;
+  const h = fill.clientHeight || 30;
+  if (w <= 4 || h <= 4) return;
+
+  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  const targetW = Math.round(w * dpr);
+  const targetH = Math.round(h * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  // Orbit spans the visible filled capsule (slightly inset from rounded ends & thumb)
+  const cx = w * 0.46;
+  const cy = h * 0.5;
+  const baseRx = Math.max(8, (w - 26) * 0.48);
+  const baseRy = h * 0.33;
+
+  for (let i = 0; i < cliStarState.stars.length; i++) {
+    const s = cliStarState.stars[i];
+    // Incrementing theta moves top arc (sin<0) LEFT→RIGHT, curves down right end, bottom arc (sin>0) RIGHT→LEFT
+    const ang = s.theta + tSec * s.speed;
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+
+    const x = cx + cosA * baseRx * s.rxScale;
+    const y = cy + sinA * baseRy * s.ryScale + s.yJitter;
+    if (x < -2 || x > w + 2 || y < -2 || y > h + 2) continue;
+
+    // Gentle 3D depth: lower/front arc slightly crisper than upper return arc + soft twinkle
+    const depth = 0.78 + 0.22 * ((sinA + 1) * 0.5);
+    const twinkle = 0.76 + 0.24 * Math.sin(tSec * s.twinkleSpeed + s.twinklePhase);
+    const alpha = Math.min(1, s.baseAlpha * depth * twinkle);
+    const r = s.radius * (0.9 + 0.14 * depth);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, ' + alpha.toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle crisp core glint on the brightest stars only (no blurry blob)
+    if (s.radius > 1.05 && alpha > 0.7) {
+      ctx.fillStyle = 'rgba(255, 255, 255, ' + (alpha * 0.26).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(x, y, r + 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function stepCliStarfield(ts) {
+  if (!cliStarState.active) {
+    cliStarState.rafId = 0;
+    cliStarState.lastTs = 0;
+    return;
+  }
+  const dt = cliStarState.lastTs
+    ? Math.min(0.05, Math.max(0.001, (ts - cliStarState.lastTs) / 1000))
+    : 0.016;
+  cliStarState.lastTs = ts;
+  cliStarState.time += dt;
+  drawCliStarfield(cliStarState.time);
+  cliStarState.rafId = requestAnimationFrame(stepCliStarfield);
+}
+
+function setCliStarfieldActive(shouldRun) {
+  const prefersReduced =
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (shouldRun) {
+    drawCliStarfield(cliStarState.time);
+    if (prefersReduced) return;
+    if (!cliStarState.active) {
+      cliStarState.active = true;
+      cliStarState.lastTs = 0;
+      if (!cliStarState.rafId) {
+        cliStarState.rafId = requestAnimationFrame(stepCliStarfield);
+      }
+    }
+  } else {
+    cliStarState.active = false;
+    if (cliStarState.rafId) {
+      cancelAnimationFrame(cliStarState.rafId);
+      cliStarState.rafId = 0;
+    }
+    cliStarState.lastTs = 0;
+  }
+}
+
+function getCliTrackMetrics() {
+  const slider = document.getElementById('cliContextSlider');
+  if (!slider) return { width: 0, height: 30, thumbSize: 24, pad: 3, travel: 0 };
+  const width = slider.clientWidth || 0;
+  const height = 30;
+  const thumbSize = 24;
+  const pad = (height - thumbSize) / 2;
+  const travel = Math.max(0, width - thumbSize - pad * 2);
+  return { width, height, thumbSize, pad, travel };
+}
+
+function applyCliSliderVisual(rawPos, velocity) {
   const slider = document.getElementById('cliContextSlider');
   const fill = document.getElementById('cliSliderFill');
+  const thumb = document.getElementById('cliSliderThumb');
+  const calmEl = document.getElementById('cliFillCalm');
+  const warnEl = document.getElementById('cliFillWarn');
+  const heavyEl = document.getElementById('cliFillHeavy');
+  const stardustEl = document.getElementById('cliSliderStardust');
+  if (!slider || !fill || !thumb) return;
+
+  const { width, height, thumbSize, pad, travel } = getCliTrackMetrics();
+  const clamped = Math.max(0, Math.min(1, rawPos));
+  const overLeft = rawPos < 0 ? Math.min(0.08, -rawPos) : 0;
+  const overRight = rawPos > 1 ? Math.min(0.08, rawPos - 1) : 0;
+  const over = Math.max(overLeft, overRight);
+
+  if (width > 0) {
+    const thumbLeft = pad + clamped * travel;
+    const thumbCenter = thumbLeft + thumbSize / 2;
+    const fillWidth = Math.min(width, Math.max(height, thumbCenter + height / 2));
+    fill.style.width = fillWidth.toFixed(2) + 'px';
+
+    const speedStretch = Math.min(0.14, Math.abs(velocity || 0) * 0.032);
+    const sx = 1 + speedStretch;
+    const sy = 1 / sx;
+    thumb.style.transform =
+      'translate3d(' + thumbLeft.toFixed(2) + 'px, 0, 0) scale(' + sx.toFixed(3) + ', ' + sy.toFixed(3) + ')';
+  }
+
+  if (over > 0.001) {
+    slider.style.transformOrigin = overLeft > 0 ? 'left center' : 'right center';
+    const bSx = 1 + Math.min(0.04, over * 0.55);
+    const bSy = 1 - Math.min(0.03, over * 0.38);
+    slider.style.transform = 'scale(' + bSx.toFixed(4) + ', ' + bSy.toFixed(4) + ')';
+  } else {
+    slider.style.transform = '';
+  }
+
+  if (calmEl) calmEl.style.opacity = '1';
+  if (warnEl) {
+    warnEl.style.opacity = (clamped <= 0.5 ? clamped / 0.5 : 1).toFixed(3);
+  }
+  if (heavyEl) {
+    heavyEl.style.opacity = (clamped <= 0.5 ? 0 : (clamped - 0.5) / 0.5).toFixed(3);
+  }
+
+  const starOpacity = Math.max(0, Math.min(1, (clamped - 0.56) / 0.36));
+  if (stardustEl) {
+    stardustEl.style.opacity = starOpacity.toFixed(3);
+    const showStars = starOpacity > 0.02;
+    stardustEl.classList.toggle('is-active', showStars);
+    setCliStarfieldActive(showStars);
+  }
+
+  slider.classList.toggle('is-heavy', clamped > 0.72);
+}
+
+function stepCliSliderSpring(ts) {
+  if (cliSliderState.dragging) {
+    cliSliderState.rafId = 0;
+    return;
+  }
+  const dt = cliSliderState.lastTs
+    ? Math.min(0.032, Math.max(0.001, (ts - cliSliderState.lastTs) / 1000))
+    : 0.016;
+  cliSliderState.lastTs = ts;
+
+  const stiffness = 380;
+  const damping = 21;
+  const force = (cliSliderState.target - cliSliderState.pos) * stiffness;
+  const accel = force - cliSliderState.vel * damping;
+  cliSliderState.vel += accel * dt;
+  cliSliderState.pos += cliSliderState.vel * dt;
+
+  if (
+    Math.abs(cliSliderState.target - cliSliderState.pos) < 0.0012 &&
+    Math.abs(cliSliderState.vel) < 0.008
+  ) {
+    cliSliderState.pos = cliSliderState.target;
+    cliSliderState.vel = 0;
+    cliSliderState.rafId = 0;
+    cliSliderState.lastTs = 0;
+    applyCliSliderVisual(cliSliderState.pos, 0);
+    return;
+  }
+
+  applyCliSliderVisual(cliSliderState.pos, cliSliderState.vel);
+  cliSliderState.rafId = requestAnimationFrame(stepCliSliderSpring);
+}
+
+function animateCliSliderTo(targetPos) {
+  cliSliderState.target = Math.max(0, Math.min(1, targetPos));
+  if (!cliSliderState.rafId) {
+    cliSliderState.lastTs = 0;
+    cliSliderState.rafId = requestAnimationFrame(stepCliSliderSpring);
+  }
+}
+
+function updateCliContextMetaUI(preset, info) {
+  const t = I18N[currentLang] || I18N.zh;
+  const idx = Math.max(0, CLI_CONTEXT_PRESETS.indexOf(preset));
+  const slider = document.getElementById('cliContextSlider');
   const curLabel = document.getElementById('cliContextCurrentLabel');
   const badge = document.getElementById('cliContextMultiplierBadge');
   const statusEl = document.getElementById('cliContextStatusText');
 
   if (slider) {
-    slider.value = String(idx);
-    slider.classList.toggle('is-warn', preset === '512K');
-    slider.classList.toggle('is-heavy', preset === '900K');
+    slider.setAttribute('aria-valuenow', String(idx));
+    slider.setAttribute('aria-valuetext', preset);
   }
-
-  if (fill) {
-    fill.style.width = idx * 50 + '%';
-    fill.classList.toggle('is-warn', preset === '512K');
-    fill.classList.toggle('is-heavy', preset === '900K');
-  }
-
-  document.querySelectorAll('.cli-tick-dot').forEach((dot) => {
-    const dotIdx = Number(dot.getAttribute('data-index'));
-    dot.classList.toggle('active', dotIdx <= idx);
-  });
 
   document.querySelectorAll('.cli-stop-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.getAttribute('data-preset') === preset);
@@ -1406,8 +1858,37 @@ function renderCliContextWindow(info) {
   }
 }
 
+function renderCliContextWindow(info, opts) {
+  const preset =
+    info && CLI_CONTEXT_PRESETS.includes(info.contextWindow)
+      ? info.contextWindow
+      : '256K';
+  const idx = CLI_CONTEXT_PRESETS.indexOf(preset);
+  const targetPos = idx * 0.5;
+  cliSliderState.committedIdx = idx;
+
+  updateCliContextMetaUI(preset, info);
+
+  if (cliSliderState.dragging) return;
+  if (!cliSliderState.initialized || (opts && opts.immediate)) {
+    cliSliderState.initialized = true;
+    if (cliSliderState.rafId) {
+      cancelAnimationFrame(cliSliderState.rafId);
+      cliSliderState.rafId = 0;
+    }
+    cliSliderState.pos = targetPos;
+    cliSliderState.target = targetPos;
+    cliSliderState.vel = 0;
+    applyCliSliderVisual(targetPos, 0);
+  } else {
+    animateCliSliderTo(targetPos);
+  }
+}
+
 function commitCliContextWindow(preset) {
   if (!CLI_CONTEXT_PRESETS.includes(preset)) return;
+  const idx = CLI_CONTEXT_PRESETS.indexOf(preset);
+  cliSliderState.committedIdx = idx;
   lastCliContextWindow = {
     ...(lastCliContextWindow || {}),
     contextWindow: preset,
@@ -1415,7 +1896,8 @@ function commitCliContextWindow(preset) {
     fileExists: true,
     error: null,
   };
-  renderCliContextWindow(lastCliContextWindow);
+  updateCliContextMetaUI(preset, lastCliContextWindow);
+  animateCliSliderTo(idx * 0.5);
   vscode.postMessage({
     command: 'setCliContextWindow',
     contextWindow: preset,
@@ -1425,18 +1907,107 @@ function commitCliContextWindow(preset) {
 (function bindCliContextSlider() {
   const slider = document.getElementById('cliContextSlider');
   if (slider) {
-    slider.addEventListener('input', () => {
-      const idx = Math.max(0, Math.min(2, Number(slider.value) || 0));
-      const preset = CLI_CONTEXT_PRESETS[idx] || '256K';
-      renderCliContextWindow({
-        ...(lastCliContextWindow || {}),
-        contextWindow: preset,
+    const pointerToRawPos = (clientX) => {
+      const rect = slider.getBoundingClientRect();
+      const { thumbSize, pad, travel } = getCliTrackMetrics();
+      if (travel <= 0) return 0;
+      const raw = (clientX - rect.left - pad - thumbSize / 2) / travel;
+      if (raw < 0) return Math.max(-0.075, raw * 0.24);
+      if (raw > 1) return Math.min(1.075, 1 + (raw - 1) * 0.24);
+      return raw;
+    };
+
+    const previewNearest = (pos) => {
+      const clamped = Math.max(0, Math.min(1, pos));
+      const nearestIdx = Math.max(0, Math.min(2, Math.round(clamped * 2)));
+      const preset = CLI_CONTEXT_PRESETS[nearestIdx] || '256K';
+      updateCliContextMetaUI(preset, lastCliContextWindow);
+      return nearestIdx;
+    };
+
+    slider.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      cliSliderState.dragging = true;
+      cliSliderState.initialized = true;
+      if (cliSliderState.rafId) {
+        cancelAnimationFrame(cliSliderState.rafId);
+        cliSliderState.rafId = 0;
+      }
+      cliSliderState.vel = 0;
+      slider.classList.add('is-dragging');
+      if (slider.setPointerCapture) {
+        try {
+          slider.setPointerCapture(e.pointerId);
+        } catch (err) {}
+      }
+      const nextPos = pointerToRawPos(e.clientX);
+      cliSliderState.pos = nextPos;
+      applyCliSliderVisual(nextPos, 0);
+      previewNearest(nextPos);
+    });
+
+    slider.addEventListener('pointermove', (e) => {
+      if (!cliSliderState.dragging) return;
+      const nextPos = pointerToRawPos(e.clientX);
+      const delta = nextPos - cliSliderState.pos;
+      cliSliderState.pos = nextPos;
+      cliSliderState.vel = delta * 30;
+      applyCliSliderVisual(nextPos, cliSliderState.vel);
+      previewNearest(nextPos);
+    });
+
+    const endDrag = (e) => {
+      if (!cliSliderState.dragging) return;
+      cliSliderState.dragging = false;
+      slider.classList.remove('is-dragging');
+      if (slider.releasePointerCapture && e && e.pointerId !== undefined) {
+        try {
+          slider.releasePointerCapture(e.pointerId);
+        } catch (err) {}
+      }
+      const nearestIdx = previewNearest(cliSliderState.pos);
+      const preset = CLI_CONTEXT_PRESETS[nearestIdx] || '256K';
+      if (nearestIdx !== cliSliderState.committedIdx) {
+        commitCliContextWindow(preset);
+      } else {
+        animateCliSliderTo(nearestIdx * 0.5);
+      }
+    };
+
+    slider.addEventListener('pointerup', endDrag);
+    slider.addEventListener('pointercancel', endDrag);
+
+    slider.addEventListener('keydown', (e) => {
+      let nextIdx = cliSliderState.committedIdx;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+        nextIdx = Math.min(2, nextIdx + 1);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+        nextIdx = Math.max(0, nextIdx - 1);
+      } else if (e.key === 'Home') {
+        nextIdx = 0;
+      } else if (e.key === 'End') {
+        nextIdx = 2;
+      } else {
+        return;
+      }
+      e.preventDefault();
+      if (nextIdx !== cliSliderState.committedIdx) {
+        commitCliContextWindow(CLI_CONTEXT_PRESETS[nextIdx]);
+      } else {
+        animateCliSliderTo(nextIdx * 0.5);
+      }
+    });
+
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(() => {
+        applyCliSliderVisual(cliSliderState.pos, 0);
       });
-    });
-    slider.addEventListener('change', () => {
-      const idx = Math.max(0, Math.min(2, Number(slider.value) || 0));
-      commitCliContextWindow(CLI_CONTEXT_PRESETS[idx] || '256K');
-    });
+      ro.observe(slider);
+    } else {
+      window.addEventListener('resize', () => {
+        applyCliSliderVisual(cliSliderState.pos, 0);
+      }, { passive: true });
+    }
   }
 
   document.querySelectorAll('.cli-stop-btn').forEach((btn) => {
@@ -1445,6 +2016,8 @@ function commitCliContextWindow(preset) {
       if (preset) commitCliContextWindow(preset);
     });
   });
+
+  applyCliSliderVisual(cliSliderState.pos, 0);
 })();
 
 (function bindTopDepthScroll() {

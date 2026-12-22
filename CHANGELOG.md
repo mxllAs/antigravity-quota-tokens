@@ -3,6 +3,26 @@
 本文档记录 **Antigravity Quota & Token Monitor** 扩展的所有重要版本更新。  
 本格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，并遵循 [语义化版本规范 (SemVer)](https://semver.org/lang/zh-CN/)。
 
+## [1.5.7] - 2026-12-22
+
+### ✨ 视觉与交互全面升级：配额状态重构、项目列表折叠、Q 弹椭圆星河滑块 & 桌面端选模器焕新
+* **配额耗尽 / 5h 冷却 / 周额度预警三态视觉（方案 B）**（[style.css](src/views/style.css) / [app.js](src/views/app.js)）：
+  * 新增「5h 冷却中」（琥珀边框 + 斜纹轨道 + `恢复时间`）与「本周已耗尽」（沉静虚线石板灰边框 + 锁形图标 + 清晰 `解锁时间`）两种状态，周额度剩余徽章按 `11–30%` / `≤10%` / `≤0%` 自动切换预警色阶，并兼容浅色与深色主题。
+* **修复热力图悬停文字换行导致的页面抽搐 Bug**（[index.html](src/views/index.html) / [style.css](src/views/style.css) / [app.js](src/views/app.js)）：
+  * 固定 `.heatmap-section-title` 与 `#heatHoverDate` 行高（`16px`）并改为单行省略（完整数值保留在 `title` tooltip），鼠标移出热力图网格时再重置文案，彻底告别悬停抖动。
+* **历史项目列表支持智能折叠**（[style.css](src/views/style.css) / [app.js](src/views/app.js)）：
+  * 默认展示前 `5` 个项目，若当前活动项目排在 5 名外会自动保留显示；副标题展示项目总数，底部提供中英文切换按钮并记住展开状态（`vscode.setState`），切换时保留已展开的会话明细并在收起时平滑滚回顶部。
+* **`agy-cli` 压缩阈值滑块升级为 Q 弹无刻度点椭圆星河胶囊**（[index.html](src/views/index.html) / [style.css](src/views/style.css) / [app.js](src/views/app.js)）：
+  * 移除原生离散 `range` 与抢戏的刻度圆点，改为阻尼弹簧物理拖曳胶囊（拖到中间松手弹性吸附最近档位、越界带橡皮筋拉伸）；`900K` 档位采用炽橙→绯红→紫罗兰渐变并启用高 DPI `<canvas>` 顺时针椭圆环绕星河（切回低档自动停帧，兼容 `prefers-reduced-motion`）。
+* **桌面端 `agy-model-picker` UI 焕新与动态最高档星河滑块**（[widget.js](agy-app-Plugins/agy-model-picker/sidecars/model_picker/widget.js)）：
+  * 重做分段式图标顶栏、元素族色键帽与轻量虚线空白周期格、`Orchestrator` 专属 `OR` 徽章与语义色配额胶囊；
+  * 推理强度滑块同步升级为同款 Q 弹无刻度点椭圆星河胶囊，并按模型实际最高档动态点亮星河（3 档模型 `High` 点亮，4 档模型 `XHigh` 点亮）；
+  * 修复 `parseRgb()` 无法正确解析十六进制 `--background`（如 `#f1f5f9` / `#0f1115`）导致明暗主题误判的问题。
+* **修复 `agy-app-Plugins/install.ps1` 非管理员权限报错**（[install.ps1](agy-app-Plugins/install.ps1)）：
+  * 不再在 `C:\Users\Public\Desktop\Antigravity.lnk` 不存在时强行创建公共桌面快捷方式，并为所有快捷方式 `$sc.Save()` 补充 `try/catch` 兜底，避免中断后续开始菜单/任务栏快捷方式配置。
+
+---
+
 ## [1.5.6] - 2026-12-19
 
 ### 🐛 问题修复：彻底解决配额缓存滞后、多实例 PID 复用与手动刷新被吞问题
