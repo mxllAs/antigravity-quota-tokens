@@ -7,3 +7,5 @@
 .github/**
 agy-app-Plugins/**
 agy-cli-Plugins/**
+releases/**
+pnpm-lock.yaml

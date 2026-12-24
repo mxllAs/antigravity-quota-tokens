@@ -198,6 +198,6 @@
   },
   "scripts": {
     "test": "node -c extension.js && node -c src/cli_settings.js && node -c src/quota_detector.js && node -c src/token_archive.js && node -c src/sync_client.js && node -c src/session_cleaner.js && node -c src/webview_ui.js && node -c src/views/app.js && python -m py_compile src/token_collector.py",
-    "package": "npx @vscode/vsce package --no-dependencies -o releases/"
+    "package": "node -e \"require('fs').mkdirSync('releases',{recursive:true})\" && npx @vscode/vsce package --no-dependencies -o releases/"
   }
 }
